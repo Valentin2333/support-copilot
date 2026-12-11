@@ -8,12 +8,14 @@ reason code the dashboard shows to the reviewer:
 
 1. the category is one of the safe ones (order_status, product_question);
 2. the model's confidence is at least AUTO_APPROVE_THRESHOLD;
-3. the ticket looks like English (the keyword checks are tuned for it);
+3. the ticket looks like English, and every sentence of it is recognised as a greeting,
+   sign-off, order reference or in-scope question (`ticket_scope.py`);
 4. neither the ticket nor the draft mentions money, promises money, asks for
    credentials or mixes scripts, and the ticket has no strong complaint language;
 5. the draft's links, contact details and numbers all come from the order or the cited
    policies;
-6. the order lookup found nothing suspicious (unknown number, another customer's order);
+6. the order lookup found nothing suspicious (unknown number, another customer's order,
+   a parcel well past its estimated delivery);
 7. no prompt-injection phrasing, and the draft cites retrieved policy chunks only;
 8. a code-composed reply exists (otherwise `model_written_reply`).
 
@@ -34,6 +36,7 @@ from app.agent.safety import (
     sounds_like_complaint,
 )
 from app.agent.schemas import AUTO_APPROVABLE_CATEGORIES, ApprovalReason, Category, OrderLookup
+from app.agent.ticket_scope import unrecognized_sentences
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,8 @@ class GateInput:
     injection_signals: Sequence[str]
     invalid_citations: Sequence[str]
     composed_reply: str | None = None  # from compose_reply; None means only a draft exists
+    sender_names: Sequence[str] = ()  # display name and email, to recognise a signature
+    delivery_overdue: bool = False  # a shipment is well past its estimated delivery
 
 
 def approval_reasons(gate: GateInput) -> list[ApprovalReason]:
@@ -64,9 +69,13 @@ def approval_reasons(gate: GateInput) -> list[ApprovalReason]:
     # 2. confidence
     if not gate.confidence >= gate.auto_approve_threshold:  # also catches NaN
         reasons.append("low_confidence")
-    # 3. language
+    # 3. language, and nothing in the ticket beyond what the reply answers
     if not looks_english(gate.ticket_text):
         reasons.append("non_english")
+    if gate.category in AUTO_APPROVABLE_CATEGORIES and unrecognized_sentences(
+        gate.ticket_text, gate.category, gate.sender_names
+    ):
+        reasons.append("unrecognized_request")
     # 4. money, complaints, credentials, homoglyphs
     if mentions_money(gate.ticket_text):
         reasons.append("money_in_ticket")
@@ -88,6 +97,8 @@ def approval_reasons(gate: GateInput) -> list[ApprovalReason]:
         reasons.append("order_not_found")
     if gate.order_email_mismatch:
         reasons.append("order_email_mismatch")
+    if gate.delivery_overdue:
+        reasons.append("delivery_overdue")
     # 7. injection and citations
     if gate.injection_signals:
         reasons.append("prompt_injection_suspected")

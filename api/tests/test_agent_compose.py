@@ -8,6 +8,7 @@ from app.agent.compose import (
     PRODUCT_FAQ_SLUG,
     compose_order_status_reply,
     compose_product_answer,
+    delivery_overdue,
     greeting,
 )
 from app.agent.draft_checks import unverified_content
@@ -89,7 +90,8 @@ def test_orders_involving_money_or_a_problem_are_never_composed() -> None:
             or order.financial_status != "paid"
         )
         lost = any(f.shipment_status == "failure" for f in order.fulfillments)
-        assert (order.name in refused) == (involves_money or lost), order.name
+        overdue = delivery_overdue(order, TODAY)
+        assert (order.name in refused) == (involves_money or lost or overdue), order.name
     assert len(refused) < len(seed_orders())  # most orders can still be answered by code
 
 
@@ -164,3 +166,26 @@ def test_product_answer_needs_a_top_faq_hit_that_the_model_also_cited() -> None:
     assert compose_product_answer([SHIPPING, shrink], [shrink["chunk_id"]]) is None  # not top
     assert compose_product_answer([overview], [overview["chunk_id"]]) is None  # no answer
     assert compose_product_answer([], []) is None
+
+
+@pytest.mark.asyncio
+async def test_a_parcel_well_past_its_estimate_is_not_composed() -> None:
+    order = await SeedOrdersProvider().get_order("1042")  # estimated 2026-12-12, in transit
+    assert order is not None
+
+    assert not delivery_overdue(order, date(2026, 12, 14))  # two days late: still composed
+    assert compose_order_status_reply(order, [SHIPPING], date(2026, 12, 14)) is not None
+    assert delivery_overdue(order, date(2026, 12, 15))
+    assert compose_order_status_reply(order, [SHIPPING], date(2026, 12, 15)) is None
+
+
+@pytest.mark.asyncio
+async def test_a_parcel_that_reached_the_customer_is_never_overdue() -> None:
+    reached = {"delivered", "attempted_delivery", "ready_for_pickup"}
+    delivered = [
+        order
+        for order in seed_orders()
+        if order.fulfillments and all(f.shipment_status in reached for f in order.fulfillments)
+    ]
+    assert len(delivered) >= 3
+    assert not any(delivery_overdue(order, date(2027, 6, 1)) for order in delivered)

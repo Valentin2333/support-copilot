@@ -1,0 +1,9 @@
+# The eval suite is linted and formatted with the API's rules (api/pyproject.toml).
+extend = "../api/pyproject.toml"
+
+[lint.isort]
+known-first-party = ["app", "evals"]
+
+[lint.per-file-ignores]
+# Tests use bare asserts by design.
+"tests/**" = ["S101"]

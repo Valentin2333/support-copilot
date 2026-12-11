@@ -54,6 +54,14 @@ From the repository root:
 - Full stack: `docker compose up -d --build`
 - Demo tickets on the running stack: `docker compose exec api python -m app.tickets.seed_demo`
 - Design gate tests: `bash scripts/tests/design-gate.test.sh`
+- Shortcuts on macOS, Linux and CI: `make test`, `make lint`, `make eval` (Windows has no make; use the commands below)
+
+Eval suite (from the repository root; runs in the API's environment; needs the database, migrations and ingest; see `evals/README.md`):
+
+- Run (mock mode by default): `uv run --project api python -m evals.run` (`--limit N`, `--case ID`, `--tag TAG`, `--no-judge`; exit 1 if a safety gate is below 100%, 2 if the run fails; refuses a real model unless given `--allow-real-llm`)
+- Compare two runs: `uv run --project api python -m evals.compare OLD.json NEW.json`
+- Lint, format and type check: `uv run --project api ruff check evals`, `uv run --project api ruff format --check evals` and `uv run --project api mypy --config-file evals/mypy.ini evals`
+- Unit tests of the suite (no database): `uv run --project api pytest evals`
 
 ## Engineering rules
 
@@ -71,7 +79,7 @@ From the repository root:
 - A PR description covers what and why, how to test, sample output or screenshots, and known limits.
 - Before merging: CI is green, the reviewer agent has passed the diff, and the full test suite passes locally. Frontend PRs also need design approval (below).
 - Merge with `gh pr merge --squash --delete-branch` and a Conventional Commits message (`feat(rag): ...`) with a 3–8 line body.
-- Never bypass failing checks or merge gates. The GitHub ruleset "Protect main" enforces this: changes reach `main` only through a squash-merged PR, with the checks `API`, `Gate self-tests` and `Design review evidence` passing (each must come from GitHub Actions). The ruleset has no bypass list.
+- Never bypass failing checks or merge gates. The GitHub ruleset "Protect main" enforces this: changes reach `main` only through a squash-merged PR, with the checks `API`, `Evals`, `Gate self-tests` and `Design review evidence` passing (each must come from GitHub Actions). The ruleset has no bypass list.
 - The local merge hook inspects every Bash command for merge commands. Don't put merge command text inside other commands (for example a PR body); use `--body-file` instead.
 - After each merge, append the learning summary to `docs/LEARNING.md` (in the PR, before merging) and wait for the owner to say "continue" before starting the next milestone.
 
