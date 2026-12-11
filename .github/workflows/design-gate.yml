@@ -1,0 +1,46 @@
+name: Design gate
+
+# Repository-wide version of the local Claude Code merge hook: a pull request that
+# changes frontend code (web/) must carry current design review evidence.
+# See scripts/design-gate.sh and CLAUDE.md ("Design workflow").
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gate-tests:
+    name: Gate self-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test the gate and the merge hook
+        run: bash scripts/tests/design-gate.test.sh
+
+  design-review:
+    name: Design review evidence
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Check frontend changes against design evidence
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Run the gate as it exists on the base branch, so a PR cannot weaken the
+          # gate that judges it. The first PR that introduces the gate uses its own copy.
+          if git cat-file -e "$BASE_SHA:scripts/design-gate.sh" 2>/dev/null; then
+            git show "$BASE_SHA:scripts/design-gate.sh" > "$RUNNER_TEMP/design-gate.sh"
+          else
+            cp scripts/design-gate.sh "$RUNNER_TEMP/design-gate.sh"
+          fi
+          git -c core.quotePath=false diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA" |
+            bash "$RUNNER_TEMP/design-gate.sh" "$HEAD_SHA"

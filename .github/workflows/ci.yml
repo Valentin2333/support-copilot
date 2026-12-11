@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Backend: lint, format, types, then unit + integration tests against pgvector.
+  # No secrets and no paid APIs: LLM_MOCK=true.
+  api:
+    name: API
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: api
+
+    services:
+      db:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: copilot
+          POSTGRES_PASSWORD: copilot
+          POSTGRES_DB: copilot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U copilot -d copilot"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      APP_ENV: test
+      LLM_MOCK: "true"
+      DATABASE_URL: postgresql://copilot:copilot@localhost:5432/copilot
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          cache-dependency-glob: api/uv.lock
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Lint
+        run: uv run --locked ruff check
+
+      - name: Check formatting
+        run: uv run --locked ruff format --check
+
+      - name: Type-check
+        run: uv run --locked mypy
+
+      - name: Apply migrations
+        run: uv run --locked python -m app.migrate
+
+      - name: Tests (unit + integration)
+        run: uv run --locked pytest

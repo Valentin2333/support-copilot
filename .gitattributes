@@ -1,0 +1,5 @@
+# Normalise line endings in the repository.
+* text=auto eol=lf
+
+# Shell scripts run inside Linux containers and CI; CRLF would break them.
+*.sh text eol=lf
