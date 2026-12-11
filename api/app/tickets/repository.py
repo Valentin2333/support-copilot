@@ -1,0 +1,252 @@
+"""Ticket storage: plain SQL over one psycopg connection per call.
+
+Functions take a connection, not the pool, so the service decides what runs in one
+transaction (see `decide_ticket`, which holds a row lock while it resumes the agent).
+"""
+
+import base64
+import binascii
+import json
+from collections.abc import Sequence
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from psycopg import AsyncConnection, sql
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from app.tickets.models import NewTicket, Ticket, TicketFilters, TicketStatus, TicketSummary
+
+SUMMARY_COLUMNS = (
+    "id",
+    "message_id",
+    "customer_email",
+    "customer_name",
+    "subject",
+    "source",
+    "received_at",
+    "status",
+    "category",
+    "confidence",
+    "order_number",
+    "approval_required",
+    "approval_reasons",
+    "created_at",
+    "updated_at",
+)
+DETAIL_COLUMNS = (
+    *SUMMARY_COLUMNS,
+    "body",
+    "intent",
+    "order_snapshot",
+    "citations",
+    "tool_calls",
+    "decision_summary",
+    "draft_reply",
+    "final_reply",
+    "decision_action",
+    "decided_by",
+    "decided_at",
+    "decision_note",
+    "error",
+)
+_SUMMARY_SQL = sql.SQL(", ").join(map(sql.Identifier, SUMMARY_COLUMNS))
+_DETAIL_SQL = sql.SQL(", ").join(map(sql.Identifier, DETAIL_COLUMNS))
+
+# Columns filled in by the agent and by decisions; `update_ticket` accepts only these.
+UPDATABLE_COLUMNS = frozenset(
+    {
+        "status",
+        "category",
+        "confidence",
+        "intent",
+        "order_number",
+        "order_snapshot",
+        "citations",
+        "tool_calls",
+        "decision_summary",
+        "draft_reply",
+        "final_reply",
+        "approval_required",
+        "approval_reasons",
+        "decision_action",
+        "decided_by",
+        "decided_at",
+        "decision_note",
+    }
+)
+_JSONB_COLUMNS = frozenset({"order_snapshot", "citations", "tool_calls", "approval_reasons"})
+
+
+class InvalidCursor(ValueError):
+    """The pagination cursor was not produced by this API."""
+
+
+async def insert_ticket(conn: AsyncConnection, new: NewTicket) -> Ticket | None:
+    """Insert a ticket; None if one with the same message_id already exists."""
+    query = sql.SQL(
+        """
+        INSERT INTO tickets (message_id, customer_email, customer_name, subject, body,
+                             source, received_at)
+        VALUES (%(message_id)s, %(customer_email)s, %(customer_name)s, %(subject)s, %(body)s,
+                %(source)s, %(received_at)s)
+        ON CONFLICT (message_id) DO NOTHING
+        RETURNING {columns}
+        """
+    ).format(columns=_DETAIL_SQL)
+    return await _fetch_ticket(conn, query, new.model_dump())
+
+
+async def get_ticket(conn: AsyncConnection, ticket_id: UUID) -> Ticket | None:
+    query = sql.SQL("SELECT {columns} FROM tickets WHERE id = %(id)s").format(columns=_DETAIL_SQL)
+    return await _fetch_ticket(conn, query, {"id": ticket_id})
+
+
+async def get_ticket_by_message_id(conn: AsyncConnection, message_id: str) -> Ticket | None:
+    query = sql.SQL("SELECT {columns} FROM tickets WHERE message_id = %(message_id)s").format(
+        columns=_DETAIL_SQL
+    )
+    return await _fetch_ticket(conn, query, {"message_id": message_id})
+
+
+async def list_tickets(
+    conn: AsyncConnection,
+    filters: TicketFilters,
+    limit: int,
+    after: tuple[datetime, UUID] | None,
+) -> tuple[list[TicketSummary], str | None]:
+    """Newest first (by received_at, then id), starting after the `after` position.
+
+    Returns the page and the cursor for the next one (None on the last page).
+    """
+    conditions: list[sql.Composable] = [sql.SQL("TRUE")]
+    params: dict[str, Any] = {"limit": limit + 1}
+    if filters.status is not None:
+        conditions.append(sql.SQL("status = %(status)s"))
+        params["status"] = filters.status
+    if filters.category is not None:
+        conditions.append(sql.SQL("category = %(category)s"))
+        params["category"] = filters.category
+    if filters.approval_required is not None:
+        conditions.append(sql.SQL("approval_required = %(approval_required)s"))
+        params["approval_required"] = filters.approval_required
+    if filters.text:
+        conditions.append(sql.SQL("(subject ILIKE %(text)s OR customer_email ILIKE %(text)s)"))
+        params["text"] = f"%{escape_like(filters.text)}%"
+    if after is not None:
+        conditions.append(sql.SQL("(received_at, id) < (%(after_at)s, %(after_id)s)"))
+        params["after_at"], params["after_id"] = after
+
+    query = sql.SQL(
+        "SELECT {columns} FROM tickets WHERE {where} "
+        "ORDER BY received_at DESC, id DESC LIMIT %(limit)s"
+    ).format(columns=_SUMMARY_SQL, where=sql.SQL(" AND ").join(conditions))
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, params)
+        rows = await cur.fetchall()
+
+    items = [TicketSummary.model_validate(row) for row in rows[:limit]]
+    has_more = len(rows) > limit
+    next_cursor = encode_cursor(items[-1].received_at, items[-1].id) if has_more else None
+    return items, next_cursor
+
+
+async def claim_for_processing(conn: AsyncConnection, ticket_id: UUID) -> Ticket | None:
+    """Move a new or failed ticket to 'processing'. None if it is in any other state.
+
+    The status check and the update are one statement, so two workers can never both
+    claim the same ticket.
+    """
+    query = sql.SQL(
+        """
+        UPDATE tickets SET status = 'processing', error = NULL, updated_at = now()
+        WHERE id = %(id)s AND status IN ('received', 'failed')
+        RETURNING {columns}
+        """
+    ).format(columns=_DETAIL_SQL)
+    return await _fetch_ticket(conn, query, {"id": ticket_id})
+
+
+async def update_ticket(conn: AsyncConnection, ticket_id: UUID, values: dict[str, Any]) -> None:
+    """Set the given columns (and clear `error`). Column names come from code, not input."""
+    unknown = set(values) - UPDATABLE_COLUMNS
+    if unknown:
+        raise ValueError(f"not updatable ticket columns: {sorted(unknown)}")
+    assignments = sql.SQL(", ").join(
+        sql.SQL("{} = {}").format(sql.Identifier(column), sql.Placeholder(column))
+        for column in values
+    )
+    query = sql.SQL(
+        "UPDATE tickets SET {assignments}, error = NULL, updated_at = now() WHERE id = %(id)s"
+    ).format(assignments=assignments)
+    params = {column: _adapt(column, value) for column, value in values.items()}
+    await conn.execute(query, {**params, "id": ticket_id})
+
+
+async def mark_failed(conn: AsyncConnection, ticket_id: UUID, error: str) -> None:
+    """Record a failure. Clears any reply, so nothing half-finished can be sent."""
+    await conn.execute(
+        """
+        UPDATE tickets
+        SET status = 'failed', error = %(error)s, final_reply = NULL, updated_at = now()
+        WHERE id = %(id)s
+        """,
+        {"id": ticket_id, "error": error},
+    )
+
+
+async def lock_status(conn: AsyncConnection, ticket_id: UUID) -> TicketStatus | None:
+    """The ticket's status, with the row locked until the transaction ends."""
+    cursor = await conn.execute(
+        "SELECT status FROM tickets WHERE id = %(id)s FOR UPDATE", {"id": ticket_id}
+    )
+    row = await cursor.fetchone()
+    return row[0] if row else None
+
+
+async def current_chunk_hashes(
+    conn: AsyncConnection, chunk_ids: Sequence[str], embedding_model: str
+) -> dict[str, str]:
+    """The current content hash of each still-indexed chunk."""
+    cursor = await conn.execute(
+        "SELECT id, content_hash FROM policy_chunks "
+        "WHERE id = ANY(%(ids)s) AND embedding_model = %(model)s",
+        {"ids": list(chunk_ids), "model": embedding_model},
+    )
+    return {str(chunk_id): str(content_hash) for chunk_id, content_hash in await cursor.fetchall()}
+
+
+# --- Helpers --------------------------------------------------------------------------
+
+
+async def _fetch_ticket(
+    conn: AsyncConnection, query: sql.Composed, params: dict[str, Any]
+) -> Ticket | None:
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, params)
+        row = await cur.fetchone()
+    return Ticket.model_validate(row) if row else None
+
+
+def _adapt(column: str, value: Any) -> Any:
+    return Jsonb(value) if column in _JSONB_COLUMNS and value is not None else value
+
+
+def escape_like(text: str) -> str:
+    """Make %, _ and the escape character itself match literally in LIKE patterns."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def encode_cursor(received_at: datetime, ticket_id: UUID) -> str:
+    raw = json.dumps([received_at.isoformat(), str(ticket_id)]).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def decode_cursor(cursor: str) -> tuple[datetime, UUID]:
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        received_at, ticket_id = json.loads(base64.urlsafe_b64decode(padded))
+        return datetime.fromisoformat(received_at), UUID(ticket_id)
+    except (binascii.Error, ValueError, TypeError) as error:
+        raise InvalidCursor("invalid cursor") from error

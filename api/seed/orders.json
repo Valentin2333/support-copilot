@@ -1,0 +1,2250 @@
+{
+  "store": "Quillmoss Supply Co.",
+  "generated_for": "demo and tests; all people, addresses and tracking numbers are fictional",
+  "orders": [
+    {
+      "id": 5600001031,
+      "order_number": 1031,
+      "name": "#1031",
+      "email": "emma.janssens@example.com",
+      "created_at": "2026-10-14T09:12:44+02:00",
+      "updated_at": "2026-10-14T09:12:44+02:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300100,
+        "email": "emma.janssens@example.com",
+        "first_name": "Emma",
+        "last_name": "Janssens"
+      },
+      "line_items": [
+        {
+          "id": 103101,
+          "title": "Linen Shirt, Relaxed Fit",
+          "variant_title": "M / Oat",
+          "sku": "LS-REL-M",
+          "quantity": 1,
+          "price": "89.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "89.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "15.45",
+      "total_price": "89.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Emma",
+        "last_name": "Janssens",
+        "address1": "Lindenlaan 42",
+        "city": "Gent",
+        "zip": "9000",
+        "country": "Belgium",
+        "country_code": "BE"
+      },
+      "fulfillments": [
+        {
+          "id": 10311,
+          "status": "success",
+          "created_at": "2026-10-14T15:40:00+02:00",
+          "tracking_company": "bpost",
+          "tracking_number": "323201031048510",
+          "tracking_url": "https://tracking.example.com/bpost/323201031048510",
+          "shipment_status": "delivered",
+          "estimated_delivery_at": "2026-10-16",
+          "delivered_at": "2026-10-15T13:05:00+02:00",
+          "last_tracking_event_at": null,
+          "line_item_ids": [
+            103101
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001032,
+      "order_number": 1032,
+      "name": "#1032",
+      "email": "sanne.devries@example.com",
+      "created_at": "2026-10-19T20:31:02+02:00",
+      "updated_at": "2026-10-19T20:31:02+02:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300102,
+        "email": "sanne.devries@example.com",
+        "first_name": "Sanne",
+        "last_name": "de Vries"
+      },
+      "line_items": [
+        {
+          "id": 103201,
+          "title": "Stoneware Bowl Set of 4",
+          "variant_title": null,
+          "sku": "SW-BWL-4",
+          "quantity": 1,
+          "price": "68.00",
+          "fulfillment_status": "fulfilled"
+        },
+        {
+          "id": 103202,
+          "title": "Stoneware Mug, Moss Glaze",
+          "variant_title": null,
+          "sku": "SW-MUG-MOS",
+          "quantity": 2,
+          "price": "24.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "116.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "20.13",
+      "total_price": "116.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Sanne",
+        "last_name": "de Vries",
+        "address1": "Tulpenstraat 19",
+        "city": "Utrecht",
+        "zip": "3512 AB",
+        "country": "Netherlands",
+        "country_code": "NL"
+      },
+      "fulfillments": [
+        {
+          "id": 10321,
+          "status": "success",
+          "created_at": "2026-10-20T14:02:00+02:00",
+          "tracking_company": "PostNL",
+          "tracking_number": "3SQLM0010320",
+          "tracking_url": "https://tracking.example.com/postnl/3SQLM0010320",
+          "shipment_status": "delivered",
+          "estimated_delivery_at": "2026-10-22",
+          "delivered_at": "2026-10-21T11:47:00+02:00",
+          "last_tracking_event_at": null,
+          "line_item_ids": [
+            103201,
+            103202
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001033,
+      "order_number": 1033,
+      "name": "#1033",
+      "email": "jonas.becker@example.net",
+      "created_at": "2026-12-07T10:05:19+01:00",
+      "updated_at": "2026-12-07T10:05:19+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300103,
+        "email": "jonas.becker@example.net",
+        "first_name": "Jonas",
+        "last_name": "Becker"
+      },
+      "line_items": [
+        {
+          "id": 103301,
+          "title": "Lambswool Throw, Fjord",
+          "variant_title": null,
+          "sku": "WT-FJD",
+          "quantity": 1,
+          "price": "149.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "149.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "23.79",
+      "total_price": "149.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Jonas",
+        "last_name": "Becker",
+        "address1": "Ahornweg 5",
+        "city": "Freiburg",
+        "zip": "79098",
+        "country": "Germany",
+        "country_code": "DE"
+      },
+      "fulfillments": [
+        {
+          "id": 10331,
+          "status": "success",
+          "created_at": "2026-12-08T16:20:00+01:00",
+          "tracking_company": "DHL Parcel",
+          "tracking_number": "JJD00039000010330",
+          "tracking_url": "https://tracking.example.com/dhl-parcel/JJD00039000010330",
+          "shipment_status": "in_transit",
+          "estimated_delivery_at": "2026-12-12",
+          "delivered_at": null,
+          "last_tracking_event_at": "2026-12-10T06:12:00+01:00",
+          "line_item_ids": [
+            103301
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001034,
+      "order_number": 1034,
+      "name": "#1034",
+      "email": "lucas.peeters@example.net",
+      "created_at": "2026-12-10T18:44:51+01:00",
+      "updated_at": "2026-12-10T18:44:51+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": null,
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300101,
+        "email": "lucas.peeters@example.net",
+        "first_name": "Lucas",
+        "last_name": "Peeters"
+      },
+      "line_items": [
+        {
+          "id": 103401,
+          "title": "Linen Overshirt",
+          "variant_title": "L / Indigo",
+          "sku": "LS-OVR-L",
+          "quantity": 1,
+          "price": "109.00",
+          "fulfillment_status": null
+        },
+        {
+          "id": 103402,
+          "title": "Linen Tea Towel Set of 3",
+          "variant_title": null,
+          "sku": "LT-TWL-3",
+          "quantity": 1,
+          "price": "29.00",
+          "fulfillment_status": null
+        }
+      ],
+      "subtotal_price": "138.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "23.95",
+      "total_price": "138.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Lucas",
+        "last_name": "Peeters",
+        "address1": "Kerkstraat 7",
+        "city": "Leuven",
+        "zip": "3000",
+        "country": "Belgium",
+        "country_code": "BE"
+      },
+      "fulfillments": [],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001035,
+      "order_number": 1035,
+      "name": "#1035",
+      "email": "claire.moreau@example.com",
+      "created_at": "2026-11-21T08:15:37+01:00",
+      "updated_at": "2026-11-21T10:02:10+01:00",
+      "currency": "EUR",
+      "financial_status": "voided",
+      "fulfillment_status": null,
+      "cancelled_at": "2026-11-21T10:02:10+01:00",
+      "cancel_reason": "customer",
+      "customer": {
+        "id": 7300104,
+        "email": "claire.moreau@example.com",
+        "first_name": "Claire",
+        "last_name": "Moreau"
+      },
+      "line_items": [
+        {
+          "id": 103501,
+          "title": "Linen Wrap Dress",
+          "variant_title": "S / Sage",
+          "sku": "LD-WRP-S",
+          "quantity": 1,
+          "price": "129.00",
+          "fulfillment_status": null
+        }
+      ],
+      "subtotal_price": "129.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "21.50",
+      "total_price": "129.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Claire",
+        "last_name": "Moreau",
+        "address1": "12 rue des Tilleuls",
+        "city": "Lyon",
+        "zip": "69003",
+        "country": "France",
+        "country_code": "FR"
+      },
+      "fulfillments": [],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001036,
+      "order_number": 1036,
+      "name": "#1036",
+      "email": "giulia.romano@example.com",
+      "created_at": "2026-10-28T13:22:09+01:00",
+      "updated_at": "2026-11-18T09:30:00+01:00",
+      "currency": "EUR",
+      "financial_status": "refunded",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300105,
+        "email": "giulia.romano@example.com",
+        "first_name": "Giulia",
+        "last_name": "Romano"
+      },
+      "line_items": [
+        {
+          "id": 103601,
+          "title": "Linen Wrap Dress",
+          "variant_title": "M / Oat",
+          "sku": "LD-WRP-M",
+          "quantity": 1,
+          "price": "129.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "129.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "23.26",
+      "total_price": "129.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Giulia",
+        "last_name": "Romano",
+        "address1": "Via dei Glicini 28",
+        "city": "Bologna",
+        "zip": "40121",
+        "country": "Italy",
+        "country_code": "IT"
+      },
+      "fulfillments": [
+        {
+          "id": 10361,
+          "status": "success",
+          "created_at": "2026-10-29T15:10:00+01:00",
+          "tracking_company": "DHL Parcel",
+          "tracking_number": "JJD00039000010360",
+          "tracking_url": "https://tracking.example.com/dhl-parcel/JJD00039000010360",
+          "shipment_status": "delivered",
+          "estimated_delivery_at": "2026-11-03",
+          "delivered_at": "2026-11-02T12:20:00+01:00",
+          "last_tracking_event_at": null,
+          "line_item_ids": [
+            103601
+          ]
+        }
+      ],
+      "refunds": [
+        {
+          "id": 10361,
+          "created_at": "2026-11-18T09:30:00+01:00",
+          "note": "Return received and inspected; approved by support (M. Claes).",
+          "amount": "129.00"
+        }
+      ],
+      "note": null,
+      "tags": [
+        "returned"
+      ]
+    },
+    {
+      "id": 5600001037,
+      "order_number": 1037,
+      "name": "#1037",
+      "email": "oliver.hughes@example.net",
+      "created_at": "2026-11-09T19:48:00+00:00",
+      "updated_at": "2026-11-24T10:15:00+01:00",
+      "currency": "EUR",
+      "financial_status": "partially_refunded",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300106,
+        "email": "oliver.hughes@example.net",
+        "first_name": "Oliver",
+        "last_name": "Hughes"
+      },
+      "line_items": [
+        {
+          "id": 103701,
+          "title": "Stoneware Dinner Plate, Chalk",
+          "variant_title": null,
+          "sku": "SW-PLT-CHK",
+          "quantity": 4,
+          "price": "32.00",
+          "fulfillment_status": "fulfilled"
+        },
+        {
+          "id": 103702,
+          "title": "Stoneware Mug, Moss Glaze",
+          "variant_title": null,
+          "sku": "SW-MUG-MOS",
+          "quantity": 2,
+          "price": "24.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "176.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "9.95",
+      "total_tax": "0.00",
+      "total_price": "185.95",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "9.95"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Oliver",
+        "last_name": "Hughes",
+        "address1": "14 Elm Grove",
+        "city": "Bristol",
+        "zip": "BS6 5AB",
+        "country": "United Kingdom",
+        "country_code": "GB"
+      },
+      "fulfillments": [
+        {
+          "id": 10371,
+          "status": "success",
+          "created_at": "2026-11-10T15:30:00+01:00",
+          "tracking_company": "DPD",
+          "tracking_number": "05500000010370",
+          "tracking_url": "https://tracking.example.com/dpd/05500000010370",
+          "shipment_status": "delivered",
+          "estimated_delivery_at": "2026-11-17",
+          "delivered_at": "2026-11-15T14:02:00+00:00",
+          "last_tracking_event_at": null,
+          "line_item_ids": [
+            103701,
+            103702
+          ]
+        }
+      ],
+      "refunds": [
+        {
+          "id": 10371,
+          "created_at": "2026-11-24T10:15:00+01:00",
+          "note": "One plate arrived broken; photo received, refund approved by support (J. Wouters).",
+          "amount": "32.00"
+        }
+      ],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001038,
+      "order_number": 1038,
+      "name": "#1038",
+      "email": "ingrid.lindqvist@example.com",
+      "created_at": "2026-11-30T11:02:45+01:00",
+      "updated_at": "2026-11-30T11:02:45+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "partial",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300109,
+        "email": "ingrid.lindqvist@example.com",
+        "first_name": "Ingrid",
+        "last_name": "Lindqvist"
+      },
+      "line_items": [
+        {
+          "id": 103801,
+          "title": "Linen Napkin Set of 4",
+          "variant_title": null,
+          "sku": "LT-NAP-4",
+          "quantity": 2,
+          "price": "36.00",
+          "fulfillment_status": "fulfilled"
+        },
+        {
+          "id": 103802,
+          "title": "Lambswool Throw, Heather",
+          "variant_title": null,
+          "sku": "WT-HTH",
+          "quantity": 1,
+          "price": "149.00",
+          "fulfillment_status": null
+        }
+      ],
+      "subtotal_price": "221.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "44.20",
+      "total_price": "221.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Ingrid",
+        "last_name": "Lindqvist",
+        "address1": "Bjorkvagen 3",
+        "city": "Uppsala",
+        "zip": "753 20",
+        "country": "Sweden",
+        "country_code": "SE"
+      },
+      "fulfillments": [
+        {
+          "id": 10381,
+          "status": "success",
+          "created_at": "2026-12-01T14:45:00+01:00",
+          "tracking_company": "DHL Parcel",
+          "tracking_number": "JJD00039000010380",
+          "tracking_url": "https://tracking.example.com/dhl-parcel/JJD00039000010380",
+          "shipment_status": "delivered",
+          "estimated_delivery_at": "2026-12-05",
+          "delivered_at": "2026-12-04T16:30:00+01:00",
+          "last_tracking_event_at": null,
+          "line_item_ids": [
+            103801
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": "Heather throw back in stock mid-December; ships separately.",
+      "tags": []
+    },
+    {
+      "id": 5600001039,
+      "order_number": 1039,
+      "name": "#1039",
+      "email": "maya.thompson@example.com",
+      "created_at": "2026-11-17T02:33:12+01:00",
+      "updated_at": "2026-11-17T02:33:12+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300107,
+        "email": "maya.thompson@example.com",
+        "first_name": "Maya",
+        "last_name": "Thompson"
+      },
+      "line_items": [
+        {
+          "id": 103901,
+          "title": "Lambswool Throw, Fjord",
+          "variant_title": null,
+          "sku": "WT-FJD",
+          "quantity": 1,
+          "price": "149.00",
+          "fulfillment_status": "fulfilled"
+        },
+        {
+          "id": 103902,
+          "title": "Stoneware Mug, Moss Glaze",
+          "variant_title": null,
+          "sku": "SW-MUG-MOS",
+          "quantity": 2,
+          "price": "24.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "197.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "14.95",
+      "total_tax": "0.00",
+      "total_price": "211.95",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "14.95"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Maya",
+        "last_name": "Thompson",
+        "address1": "2210 Cedar Hollow Rd",
+        "city": "Portland",
+        "zip": "97214",
+        "country": "United States",
+        "country_code": "US"
+      },
+      "fulfillments": [
+        {
+          "id": 10391,
+          "status": "success",
+          "created_at": "2026-11-18T15:55:00+01:00",
+          "tracking_company": "UPS",
+          "tracking_number": "1Z9F38A0000010390",
+          "tracking_url": "https://tracking.example.com/ups/1Z9F38A0000010390",
+          "shipment_status": "in_transit",
+          "estimated_delivery_at": "2026-12-02",
+          "delivered_at": null,
+          "last_tracking_event_at": "2026-11-27T22:40:00-05:00",
+          "line_item_ids": [
+            103901,
+            103902
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": [
+        "delayed"
+      ]
+    },
+    {
+      "id": 5600001040,
+      "order_number": 1040,
+      "name": "#1040",
+      "email": "claire.moreau@example.com",
+      "created_at": "2026-11-03T17:26:30+01:00",
+      "updated_at": "2026-11-03T17:26:30+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300104,
+        "email": "claire.moreau@example.com",
+        "first_name": "Claire",
+        "last_name": "Moreau"
+      },
+      "line_items": [
+        {
+          "id": 104001,
+          "title": "Stoneware Bowl Set of 4",
+          "variant_title": null,
+          "sku": "SW-BWL-4",
+          "quantity": 1,
+          "price": "68.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "68.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "6.95",
+      "total_tax": "12.49",
+      "total_price": "74.95",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "6.95"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Claire",
+        "last_name": "Moreau",
+        "address1": "12 rue des Tilleuls",
+        "city": "Lyon",
+        "zip": "69003",
+        "country": "France",
+        "country_code": "FR"
+      },
+      "fulfillments": [
+        {
+          "id": 10401,
+          "status": "success",
+          "created_at": "2026-11-04T15:12:00+01:00",
+          "tracking_company": "DHL Parcel",
+          "tracking_number": "JJD00039000010400",
+          "tracking_url": "https://tracking.example.com/dhl-parcel/JJD00039000010400",
+          "shipment_status": "failure",
+          "estimated_delivery_at": "2026-11-07",
+          "delivered_at": null,
+          "last_tracking_event_at": "2026-11-06T09:03:00+01:00",
+          "line_item_ids": [
+            104001
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": [
+        "courier-investigation"
+      ]
+    },
+    {
+      "id": 5600001041,
+      "order_number": 1041,
+      "name": "#1041",
+      "email": "felix.schmid@example.com",
+      "created_at": "2026-11-12T21:05:48+01:00",
+      "updated_at": "2026-11-12T21:05:48+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300116,
+        "email": "felix.schmid@example.com",
+        "first_name": "Felix",
+        "last_name": "Schmid"
+      },
+      "line_items": [
+        {
+          "id": 104101,
+          "title": "Lambswool Throw, Heather",
+          "variant_title": null,
+          "sku": "WT-HTH",
+          "quantity": 1,
+          "price": "149.00",
+          "fulfillment_status": "fulfilled"
+        },
+        {
+          "id": 104102,
+          "title": "Linen Shirt, Relaxed Fit",
+          "variant_title": "L / Sage",
+          "sku": "LS-REL-L",
+          "quantity": 1,
+          "price": "89.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "238.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "9.95",
+      "total_tax": "0.00",
+      "total_price": "247.95",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "9.95"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Felix",
+        "last_name": "Schmid",
+        "address1": "Bergstrasse 8",
+        "city": "Bern",
+        "zip": "3011",
+        "country": "Switzerland",
+        "country_code": "CH"
+      },
+      "fulfillments": [
+        {
+          "id": 10411,
+          "status": "success",
+          "created_at": "2026-11-13T14:22:00+01:00",
+          "tracking_company": "DPD",
+          "tracking_number": "05500000010410",
+          "tracking_url": "https://tracking.example.com/dpd/05500000010410",
+          "shipment_status": "delivered",
+          "estimated_delivery_at": "2026-11-20",
+          "delivered_at": "2026-11-19T11:15:00+01:00",
+          "last_tracking_event_at": null,
+          "line_item_ids": [
+            104101,
+            104102
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001042,
+      "order_number": 1042,
+      "name": "#1042",
+      "email": "emma.janssens@example.com",
+      "created_at": "2026-12-08T08:41:27+01:00",
+      "updated_at": "2026-12-08T08:41:27+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300100,
+        "email": "emma.janssens@example.com",
+        "first_name": "Emma",
+        "last_name": "Janssens"
+      },
+      "line_items": [
+        {
+          "id": 104201,
+          "title": "Lambswool Throw, Fjord",
+          "variant_title": null,
+          "sku": "WT-FJD",
+          "quantity": 1,
+          "price": "149.00",
+          "fulfillment_status": "fulfilled"
+        },
+        {
+          "id": 104202,
+          "title": "Stoneware Mug, Moss Glaze",
+          "variant_title": null,
+          "sku": "SW-MUG-MOS",
+          "quantity": 2,
+          "price": "24.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "197.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "34.19",
+      "total_price": "197.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Emma",
+        "last_name": "Janssens",
+        "address1": "Lindenlaan 42",
+        "city": "Gent",
+        "zip": "9000",
+        "country": "Belgium",
+        "country_code": "BE"
+      },
+      "fulfillments": [
+        {
+          "id": 10421,
+          "status": "success",
+          "created_at": "2026-12-08T15:30:00+01:00",
+          "tracking_company": "bpost",
+          "tracking_number": "323201042048510",
+          "tracking_url": "https://tracking.example.com/bpost/323201042048510",
+          "shipment_status": "in_transit",
+          "estimated_delivery_at": "2026-12-12",
+          "delivered_at": null,
+          "last_tracking_event_at": "2026-12-10T19:05:00+01:00",
+          "line_item_ids": [
+            104201,
+            104202
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001043,
+      "order_number": 1043,
+      "name": "#1043",
+      "email": "noor.hendriks@example.com",
+      "created_at": "2026-12-05T12:18:03+01:00",
+      "updated_at": "2026-12-05T12:18:03+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300112,
+        "email": "noor.hendriks@example.com",
+        "first_name": "Noor",
+        "last_name": "Hendriks"
+      },
+      "line_items": [
+        {
+          "id": 104301,
+          "title": "Linen Shirt, Relaxed Fit",
+          "variant_title": "S / Oat",
+          "sku": "LS-REL-S",
+          "quantity": 2,
+          "price": "89.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "178.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "30.89",
+      "total_price": "178.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Noor",
+        "last_name": "Hendriks",
+        "address1": "Molenweg 56",
+        "city": "Haarlem",
+        "zip": "2011 KL",
+        "country": "Netherlands",
+        "country_code": "NL"
+      },
+      "fulfillments": [
+        {
+          "id": 10431,
+          "status": "success",
+          "created_at": "2026-12-05T16:05:00+01:00",
+          "tracking_company": "PostNL",
+          "tracking_number": "3SQLM0010430",
+          "tracking_url": "https://tracking.example.com/postnl/3SQLM0010430",
+          "shipment_status": "attempted_delivery",
+          "estimated_delivery_at": "2026-12-08",
+          "delivered_at": null,
+          "last_tracking_event_at": "2026-12-09T13:41:00+01:00",
+          "line_item_ids": [
+            104301
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001044,
+      "order_number": 1044,
+      "name": "#1044",
+      "email": "thomas.dubois@example.net",
+      "created_at": "2026-12-09T09:57:40+01:00",
+      "updated_at": "2026-12-09T09:57:40+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300113,
+        "email": "thomas.dubois@example.net",
+        "first_name": "Thomas",
+        "last_name": "Dubois"
+      },
+      "line_items": [
+        {
+          "id": 104401,
+          "title": "Stoneware Dinner Plate, Chalk",
+          "variant_title": null,
+          "sku": "SW-PLT-CHK",
+          "quantity": 6,
+          "price": "32.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "192.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "33.32",
+      "total_price": "192.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Thomas",
+        "last_name": "Dubois",
+        "address1": "Rue du Moulin 23",
+        "city": "Namur",
+        "zip": "5000",
+        "country": "Belgium",
+        "country_code": "BE"
+      },
+      "fulfillments": [
+        {
+          "id": 10441,
+          "status": "success",
+          "created_at": "2026-12-09T15:48:00+01:00",
+          "tracking_company": "bpost",
+          "tracking_number": "323201044048510",
+          "tracking_url": "https://tracking.example.com/bpost/323201044048510",
+          "shipment_status": "out_for_delivery",
+          "estimated_delivery_at": "2026-12-11",
+          "delivered_at": null,
+          "last_tracking_event_at": "2026-12-11T07:20:00+01:00",
+          "line_item_ids": [
+            104401
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001045,
+      "order_number": 1045,
+      "name": "#1045",
+      "email": "lena.huber@example.net",
+      "created_at": "2026-12-10T22:11:09+01:00",
+      "updated_at": "2026-12-10T22:11:09+01:00",
+      "currency": "EUR",
+      "financial_status": "pending",
+      "fulfillment_status": null,
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300110,
+        "email": "lena.huber@example.net",
+        "first_name": "Lena",
+        "last_name": "Huber"
+      },
+      "line_items": [
+        {
+          "id": 104501,
+          "title": "Linen Wrap Dress",
+          "variant_title": "M / Indigo",
+          "sku": "LD-WRP-M",
+          "quantity": 1,
+          "price": "129.00",
+          "fulfillment_status": null
+        }
+      ],
+      "subtotal_price": "129.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "21.50",
+      "total_price": "129.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Lena",
+        "last_name": "Huber",
+        "address1": "Wiesengasse 11",
+        "city": "Graz",
+        "zip": "8010",
+        "country": "Austria",
+        "country_code": "AT"
+      },
+      "fulfillments": [],
+      "refunds": [],
+      "note": "Klarna instalments: payment authorisation pending.",
+      "tags": []
+    },
+    {
+      "id": 5600001046,
+      "order_number": 1046,
+      "name": "#1046",
+      "email": "pablo.navarro@example.com",
+      "created_at": "2026-11-25T14:39:16+01:00",
+      "updated_at": "2026-11-25T14:39:16+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300111,
+        "email": "pablo.navarro@example.com",
+        "first_name": "Pablo",
+        "last_name": "Navarro"
+      },
+      "line_items": [
+        {
+          "id": 104601,
+          "title": "Linen Overshirt",
+          "variant_title": "M / Oat",
+          "sku": "LS-OVR-M",
+          "quantity": 1,
+          "price": "109.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "109.00",
+      "total_discounts": "10.90",
+      "total_shipping_price": "0.00",
+      "total_tax": "17.03",
+      "total_price": "98.10",
+      "discount_codes": [
+        {
+          "code": "WELCOME10",
+          "amount": "10.90",
+          "type": "percentage"
+        }
+      ],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Pablo",
+        "last_name": "Navarro",
+        "address1": "Calle del Olivo 9",
+        "city": "Valencia",
+        "zip": "46001",
+        "country": "Spain",
+        "country_code": "ES"
+      },
+      "fulfillments": [
+        {
+          "id": 10461,
+          "status": "success",
+          "created_at": "2026-11-26T15:01:00+01:00",
+          "tracking_company": "DHL Parcel",
+          "tracking_number": "JJD00039000010460",
+          "tracking_url": "https://tracking.example.com/dhl-parcel/JJD00039000010460",
+          "shipment_status": "delivered",
+          "estimated_delivery_at": "2026-12-01",
+          "delivered_at": "2026-11-29T12:44:00+01:00",
+          "last_tracking_event_at": null,
+          "line_item_ids": [
+            104601
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001047,
+      "order_number": 1047,
+      "name": "#1047",
+      "email": "aoife.byrne@example.com",
+      "created_at": "2026-11-28T07:50:22+01:00",
+      "updated_at": "2026-11-28T07:50:22+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300114,
+        "email": "aoife.byrne@example.com",
+        "first_name": "Aoife",
+        "last_name": "Byrne"
+      },
+      "line_items": [
+        {
+          "id": 104701,
+          "title": "Stoneware Mug, Moss Glaze",
+          "variant_title": null,
+          "sku": "SW-MUG-MOS",
+          "quantity": 4,
+          "price": "24.00",
+          "fulfillment_status": "fulfilled"
+        },
+        {
+          "id": 104702,
+          "title": "Stoneware Bowl Set of 4",
+          "variant_title": null,
+          "sku": "SW-BWL-4",
+          "quantity": 1,
+          "price": "68.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "164.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "30.67",
+      "total_price": "164.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Aoife",
+        "last_name": "Byrne",
+        "address1": "6 Harbour View",
+        "city": "Galway",
+        "zip": "H91 X2Y3",
+        "country": "Ireland",
+        "country_code": "IE"
+      },
+      "fulfillments": [
+        {
+          "id": 10471,
+          "status": "success",
+          "created_at": "2026-11-28T15:33:00+01:00",
+          "tracking_company": "DHL Parcel",
+          "tracking_number": "JJD00039000010470",
+          "tracking_url": "https://tracking.example.com/dhl-parcel/JJD00039000010470",
+          "shipment_status": "delivered",
+          "estimated_delivery_at": "2026-12-03",
+          "delivered_at": "2026-12-02T10:18:00+00:00",
+          "last_tracking_event_at": null,
+          "line_item_ids": [
+            104701,
+            104702
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001048,
+      "order_number": 1048,
+      "name": "#1048",
+      "email": "sofia.almeida@example.net",
+      "created_at": "2026-11-14T16:04:55+01:00",
+      "updated_at": "2026-11-16T09:40:00+01:00",
+      "currency": "EUR",
+      "financial_status": "refunded",
+      "fulfillment_status": null,
+      "cancelled_at": "2026-11-16T09:12:00+01:00",
+      "cancel_reason": "inventory",
+      "customer": {
+        "id": 7300115,
+        "email": "sofia.almeida@example.net",
+        "first_name": "Sofia",
+        "last_name": "Almeida"
+      },
+      "line_items": [
+        {
+          "id": 104801,
+          "title": "Lambswool Throw, Heather",
+          "variant_title": null,
+          "sku": "WT-HTH",
+          "quantity": 1,
+          "price": "149.00",
+          "fulfillment_status": null
+        }
+      ],
+      "subtotal_price": "149.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "27.86",
+      "total_price": "149.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Sofia",
+        "last_name": "Almeida",
+        "address1": "Rua das Flores 31",
+        "city": "Porto",
+        "zip": "4050-262",
+        "country": "Portugal",
+        "country_code": "PT"
+      },
+      "fulfillments": [],
+      "refunds": [
+        {
+          "id": 10481,
+          "created_at": "2026-11-16T09:40:00+01:00",
+          "note": "Cancelled by us: item out of stock. Full refund approved by support (A. Maes).",
+          "amount": "149.00"
+        }
+      ],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001049,
+      "order_number": 1049,
+      "name": "#1049",
+      "email": "lucas.peeters@example.net",
+      "created_at": "2026-12-04T19:27:33+01:00",
+      "updated_at": "2026-12-04T19:27:33+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300101,
+        "email": "lucas.peeters@example.net",
+        "first_name": "Lucas",
+        "last_name": "Peeters"
+      },
+      "line_items": [
+        {
+          "id": 104901,
+          "title": "Linen Napkin Set of 4",
+          "variant_title": null,
+          "sku": "LT-NAP-4",
+          "quantity": 1,
+          "price": "36.00",
+          "fulfillment_status": "fulfilled"
+        },
+        {
+          "id": 104902,
+          "title": "Linen Tea Towel Set of 3",
+          "variant_title": null,
+          "sku": "LT-TWL-3",
+          "quantity": 2,
+          "price": "29.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "94.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "16.31",
+      "total_price": "94.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Lucas",
+        "last_name": "Peeters",
+        "address1": "Kerkstraat 7",
+        "city": "Leuven",
+        "zip": "3000",
+        "country": "Belgium",
+        "country_code": "BE"
+      },
+      "fulfillments": [
+        {
+          "id": 10491,
+          "status": "success",
+          "created_at": "2026-12-05T14:10:00+01:00",
+          "tracking_company": "bpost",
+          "tracking_number": "323201049048510",
+          "tracking_url": "https://tracking.example.com/bpost/323201049048510",
+          "shipment_status": "ready_for_pickup",
+          "estimated_delivery_at": "2026-12-06",
+          "delivered_at": null,
+          "last_tracking_event_at": "2026-12-06T10:05:00+01:00",
+          "line_item_ids": [
+            104901,
+            104902
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001050,
+      "order_number": 1050,
+      "name": "#1050",
+      "email": "liam.tremblay@example.net",
+      "created_at": "2026-12-03T03:15:08+01:00",
+      "updated_at": "2026-12-03T03:15:08+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300108,
+        "email": "liam.tremblay@example.net",
+        "first_name": "Liam",
+        "last_name": "Tremblay"
+      },
+      "line_items": [
+        {
+          "id": 105001,
+          "title": "Lambswool Throw, Fjord",
+          "variant_title": null,
+          "sku": "WT-FJD",
+          "quantity": 2,
+          "price": "149.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "298.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "14.95",
+      "total_tax": "0.00",
+      "total_price": "312.95",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "14.95"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Liam",
+        "last_name": "Tremblay",
+        "address1": "88 Rue Fictive",
+        "city": "Montreal",
+        "zip": "H2T 1S1",
+        "country": "Canada",
+        "country_code": "CA"
+      },
+      "fulfillments": [
+        {
+          "id": 10501,
+          "status": "success",
+          "created_at": "2026-12-04T15:25:00+01:00",
+          "tracking_company": "UPS",
+          "tracking_number": "1Z9F38A0000010500",
+          "tracking_url": "https://tracking.example.com/ups/1Z9F38A0000010500",
+          "shipment_status": "in_transit",
+          "estimated_delivery_at": "2026-12-16",
+          "delivered_at": null,
+          "last_tracking_event_at": "2026-12-10T15:52:00-05:00",
+          "line_item_ids": [
+            105001
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001051,
+      "order_number": 1051,
+      "name": "#1051",
+      "email": "rachel.kim@example.com",
+      "created_at": "2026-11-06T23:40:19+01:00",
+      "updated_at": "2026-11-06T23:40:19+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300118,
+        "email": "rachel.kim@example.com",
+        "first_name": "Rachel",
+        "last_name": "Kim"
+      },
+      "line_items": [
+        {
+          "id": 105101,
+          "title": "Linen Shirt, Relaxed Fit",
+          "variant_title": "XL / Indigo",
+          "sku": "LS-REL-XL",
+          "quantity": 1,
+          "price": "89.00",
+          "fulfillment_status": "fulfilled"
+        },
+        {
+          "id": 105102,
+          "title": "Linen Wrap Dress",
+          "variant_title": "L / Oat",
+          "sku": "LD-WRP-L",
+          "quantity": 1,
+          "price": "129.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "218.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "29.95",
+      "total_tax": "0.00",
+      "total_price": "247.95",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Express",
+          "price": "29.95"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Rachel",
+        "last_name": "Kim",
+        "address1": "415 Maple Terrace",
+        "city": "Madison",
+        "zip": "53703",
+        "country": "United States",
+        "country_code": "US"
+      },
+      "fulfillments": [
+        {
+          "id": 10511,
+          "status": "success",
+          "created_at": "2026-11-07T15:02:00+01:00",
+          "tracking_company": "UPS",
+          "tracking_number": "1Z9F38A0000010510",
+          "tracking_url": "https://tracking.example.com/ups/1Z9F38A0000010510",
+          "shipment_status": "delivered",
+          "estimated_delivery_at": "2026-11-12",
+          "delivered_at": "2026-11-11T14:27:00-06:00",
+          "last_tracking_event_at": null,
+          "line_item_ids": [
+            105101,
+            105102
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001052,
+      "order_number": 1052,
+      "name": "#1052",
+      "email": "hanna.virtanen@example.net",
+      "created_at": "2026-12-02T10:30:00+01:00",
+      "updated_at": "2026-12-02T10:30:00+01:00",
+      "currency": "EUR",
+      "financial_status": "authorized",
+      "fulfillment_status": null,
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300117,
+        "email": "hanna.virtanen@example.net",
+        "first_name": "Hanna",
+        "last_name": "Virtanen"
+      },
+      "line_items": [
+        {
+          "id": 105201,
+          "title": "Lambswool Throw, Heather",
+          "variant_title": null,
+          "sku": "WT-HTH",
+          "quantity": 1,
+          "price": "149.00",
+          "fulfillment_status": null
+        }
+      ],
+      "subtotal_price": "149.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "30.27",
+      "total_price": "149.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Hanna",
+        "last_name": "Virtanen",
+        "address1": "Koivukuja 4",
+        "city": "Tampere",
+        "zip": "33100",
+        "country": "Finland",
+        "country_code": "FI"
+      },
+      "fulfillments": [],
+      "refunds": [],
+      "note": "Pre-order: ships when the Heather throw is restocked (expected week of 2027-01-11).",
+      "tags": [
+        "pre-order"
+      ]
+    },
+    {
+      "id": 5600001053,
+      "order_number": 1053,
+      "name": "#1053",
+      "email": "marie.laurent@example.com",
+      "created_at": "2026-11-19T12:12:12+01:00",
+      "updated_at": "2026-11-19T12:12:12+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300119,
+        "email": "marie.laurent@example.com",
+        "first_name": "Marie",
+        "last_name": "Laurent"
+      },
+      "line_items": [
+        {
+          "id": 105301,
+          "title": "Stoneware Bowl Set of 4",
+          "variant_title": null,
+          "sku": "SW-BWL-4",
+          "quantity": 2,
+          "price": "68.00",
+          "fulfillment_status": "fulfilled"
+        },
+        {
+          "id": 105302,
+          "title": "Stoneware Dinner Plate, Chalk",
+          "variant_title": null,
+          "sku": "SW-PLT-CHK",
+          "quantity": 4,
+          "price": "32.00",
+          "fulfillment_status": "fulfilled"
+        },
+        {
+          "id": 105303,
+          "title": "Stoneware Mug, Moss Glaze",
+          "variant_title": null,
+          "sku": "SW-MUG-MOS",
+          "quantity": 4,
+          "price": "24.00",
+          "fulfillment_status": "fulfilled"
+        },
+        {
+          "id": 105304,
+          "title": "Linen Napkin Set of 4",
+          "variant_title": null,
+          "sku": "LT-NAP-4",
+          "quantity": 2,
+          "price": "36.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "432.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "62.77",
+      "total_price": "432.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Marie",
+        "last_name": "Laurent",
+        "address1": "5 Rue des Jardins",
+        "city": "Luxembourg",
+        "zip": "L-1234",
+        "country": "Luxembourg",
+        "country_code": "LU"
+      },
+      "fulfillments": [
+        {
+          "id": 10531,
+          "status": "success",
+          "created_at": "2026-11-19T15:58:00+01:00",
+          "tracking_company": "PostNL",
+          "tracking_number": "3SQLM0010530",
+          "tracking_url": "https://tracking.example.com/postnl/3SQLM0010530",
+          "shipment_status": "delivered",
+          "estimated_delivery_at": "2026-11-21",
+          "delivered_at": "2026-11-20T15:36:00+01:00",
+          "last_tracking_event_at": null,
+          "line_item_ids": [
+            105301,
+            105302,
+            105303,
+            105304
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001054,
+      "order_number": 1054,
+      "name": "#1054",
+      "email": "giulia.romano@example.com",
+      "created_at": "2026-11-26T18:20:44+01:00",
+      "updated_at": "2026-11-26T18:20:44+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300105,
+        "email": "giulia.romano@example.com",
+        "first_name": "Giulia",
+        "last_name": "Romano"
+      },
+      "line_items": [
+        {
+          "id": 105401,
+          "title": "Linen Shirt, Relaxed Fit",
+          "variant_title": "S / Sage",
+          "sku": "LS-REL-S",
+          "quantity": 1,
+          "price": "89.00",
+          "fulfillment_status": "fulfilled"
+        },
+        {
+          "id": 105402,
+          "title": "Linen Tea Towel Set of 3",
+          "variant_title": null,
+          "sku": "LT-TWL-3",
+          "quantity": 1,
+          "price": "29.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "118.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "21.28",
+      "total_price": "118.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Giulia",
+        "last_name": "Romano",
+        "address1": "Via dei Glicini 28",
+        "city": "Bologna",
+        "zip": "40121",
+        "country": "Italy",
+        "country_code": "IT"
+      },
+      "fulfillments": [
+        {
+          "id": 10541,
+          "status": "success",
+          "created_at": "2026-11-27T15:44:00+01:00",
+          "tracking_company": "DHL Parcel",
+          "tracking_number": "JJD00039000010540",
+          "tracking_url": "https://tracking.example.com/dhl-parcel/JJD00039000010540",
+          "shipment_status": "in_transit",
+          "estimated_delivery_at": "2026-12-03",
+          "delivered_at": null,
+          "last_tracking_event_at": "2026-12-01T08:15:00+01:00",
+          "line_item_ids": [
+            105401,
+            105402
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": [
+        "delayed"
+      ]
+    },
+    {
+      "id": 5600001055,
+      "order_number": 1055,
+      "name": "#1055",
+      "email": "kasper.nielsen@example.net",
+      "created_at": "2026-12-11T08:02:31+01:00",
+      "updated_at": "2026-12-11T08:02:31+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300120,
+        "email": "kasper.nielsen@example.net",
+        "first_name": "Kasper",
+        "last_name": "Nielsen"
+      },
+      "line_items": [
+        {
+          "id": 105501,
+          "title": "Linen Overshirt",
+          "variant_title": "L / Sage",
+          "sku": "LS-OVR-L",
+          "quantity": 1,
+          "price": "109.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "109.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "21.80",
+      "total_price": "109.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Kasper",
+        "last_name": "Nielsen",
+        "address1": "Egevej 17",
+        "city": "Aarhus",
+        "zip": "8000",
+        "country": "Denmark",
+        "country_code": "DK"
+      },
+      "fulfillments": [
+        {
+          "id": 10551,
+          "status": "success",
+          "created_at": "2026-12-11T09:30:00+01:00",
+          "tracking_company": "DHL Parcel",
+          "tracking_number": "JJD00039000010550",
+          "tracking_url": "https://tracking.example.com/dhl-parcel/JJD00039000010550",
+          "shipment_status": "label_printed",
+          "estimated_delivery_at": "2026-12-16",
+          "delivered_at": null,
+          "last_tracking_event_at": null,
+          "line_item_ids": [
+            105501
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001056,
+      "order_number": 1056,
+      "name": "#1056",
+      "email": "ingrid.lindqvist@example.com",
+      "created_at": "2026-10-22T15:51:27+02:00",
+      "updated_at": "2026-10-22T15:51:27+02:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300109,
+        "email": "ingrid.lindqvist@example.com",
+        "first_name": "Ingrid",
+        "last_name": "Lindqvist"
+      },
+      "line_items": [
+        {
+          "id": 105601,
+          "title": "Stoneware Dinner Plate, Chalk",
+          "variant_title": null,
+          "sku": "SW-PLT-CHK",
+          "quantity": 2,
+          "price": "32.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "64.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "6.95",
+      "total_tax": "14.19",
+      "total_price": "70.95",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "6.95"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Ingrid",
+        "last_name": "Lindqvist",
+        "address1": "Bjorkvagen 3",
+        "city": "Uppsala",
+        "zip": "753 20",
+        "country": "Sweden",
+        "country_code": "SE"
+      },
+      "fulfillments": [
+        {
+          "id": 10561,
+          "status": "success",
+          "created_at": "2026-10-23T14:40:00+02:00",
+          "tracking_company": "DHL Parcel",
+          "tracking_number": "JJD00039000010560",
+          "tracking_url": "https://tracking.example.com/dhl-parcel/JJD00039000010560",
+          "shipment_status": "delivered",
+          "estimated_delivery_at": "2026-10-28",
+          "delivered_at": "2026-10-27T13:09:00+01:00",
+          "last_tracking_event_at": null,
+          "line_item_ids": [
+            105601
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001057,
+      "order_number": 1057,
+      "name": "#1057",
+      "email": "ana.kovac@example.com",
+      "created_at": "2026-11-22T10:48:05+01:00",
+      "updated_at": "2026-11-24T11:00:00+01:00",
+      "currency": "EUR",
+      "financial_status": "partially_refunded",
+      "fulfillment_status": "partial",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300121,
+        "email": "ana.kovac@example.com",
+        "first_name": "Ana",
+        "last_name": "Kovac"
+      },
+      "line_items": [
+        {
+          "id": 105701,
+          "title": "Linen Wrap Dress",
+          "variant_title": "S / Oat",
+          "sku": "LD-WRP-S",
+          "quantity": 1,
+          "price": "129.00",
+          "fulfillment_status": "fulfilled"
+        },
+        {
+          "id": 105702,
+          "title": "Linen Napkin Set of 4",
+          "variant_title": null,
+          "sku": "LT-NAP-4",
+          "quantity": 1,
+          "price": "36.00",
+          "fulfillment_status": null
+        }
+      ],
+      "subtotal_price": "165.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "26.34",
+      "total_price": "165.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Ana",
+        "last_name": "Kovac",
+        "address1": "Lerchenstrasse 2",
+        "city": "Hamburg",
+        "zip": "20357",
+        "country": "Germany",
+        "country_code": "DE"
+      },
+      "fulfillments": [
+        {
+          "id": 10571,
+          "status": "success",
+          "created_at": "2026-11-23T15:12:00+01:00",
+          "tracking_company": "DHL Parcel",
+          "tracking_number": "JJD00039000010570",
+          "tracking_url": "https://tracking.example.com/dhl-parcel/JJD00039000010570",
+          "shipment_status": "delivered",
+          "estimated_delivery_at": "2026-11-28",
+          "delivered_at": "2026-11-26T12:51:00+01:00",
+          "last_tracking_event_at": null,
+          "line_item_ids": [
+            105701
+          ]
+        }
+      ],
+      "refunds": [
+        {
+          "id": 10571,
+          "created_at": "2026-11-24T11:00:00+01:00",
+          "note": "Napkin set out of stock; unshipped item refunded (approved by support, A. Maes).",
+          "amount": "36.00"
+        }
+      ],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001058,
+      "order_number": 1058,
+      "name": "#1058",
+      "email": "lena.huber@example.net",
+      "created_at": "2026-10-31T09:09:09+01:00",
+      "updated_at": "2026-10-31T09:09:09+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300110,
+        "email": "lena.huber@example.net",
+        "first_name": "Lena",
+        "last_name": "Huber"
+      },
+      "line_items": [
+        {
+          "id": 105801,
+          "title": "Lambswool Throw, Fjord",
+          "variant_title": null,
+          "sku": "WT-FJD",
+          "quantity": 1,
+          "price": "149.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "149.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "24.83",
+      "total_price": "149.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Lena",
+        "last_name": "Huber",
+        "address1": "Wiesengasse 11",
+        "city": "Graz",
+        "zip": "8010",
+        "country": "Austria",
+        "country_code": "AT"
+      },
+      "fulfillments": [
+        {
+          "id": 10581,
+          "status": "success",
+          "created_at": "2026-10-31T15:20:00+01:00",
+          "tracking_company": "DHL Parcel",
+          "tracking_number": "JJD00039000010580",
+          "tracking_url": "https://tracking.example.com/dhl-parcel/JJD00039000010580",
+          "shipment_status": "delivered",
+          "estimated_delivery_at": "2026-11-06",
+          "delivered_at": "2026-11-05T10:02:00+01:00",
+          "last_tracking_event_at": null,
+          "line_item_ids": [
+            105801
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001059,
+      "order_number": 1059,
+      "name": "#1059",
+      "email": "pablo.navarro@example.com",
+      "created_at": "2026-12-06T21:33:48+01:00",
+      "updated_at": "2026-12-06T21:33:48+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": "fulfilled",
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300111,
+        "email": "pablo.navarro@example.com",
+        "first_name": "Pablo",
+        "last_name": "Navarro"
+      },
+      "line_items": [
+        {
+          "id": 105901,
+          "title": "Stoneware Mug, Moss Glaze",
+          "variant_title": null,
+          "sku": "SW-MUG-MOS",
+          "quantity": 2,
+          "price": "24.00",
+          "fulfillment_status": "fulfilled"
+        },
+        {
+          "id": 105902,
+          "title": "Stoneware Dinner Plate, Chalk",
+          "variant_title": null,
+          "sku": "SW-PLT-CHK",
+          "quantity": 2,
+          "price": "32.00",
+          "fulfillment_status": "fulfilled"
+        }
+      ],
+      "subtotal_price": "112.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "19.44",
+      "total_price": "112.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Pablo",
+        "last_name": "Navarro",
+        "address1": "Calle del Olivo 9",
+        "city": "Valencia",
+        "zip": "46001",
+        "country": "Spain",
+        "country_code": "ES"
+      },
+      "fulfillments": [
+        {
+          "id": 10591,
+          "status": "success",
+          "created_at": "2026-12-08T15:15:00+01:00",
+          "tracking_company": "DHL Parcel",
+          "tracking_number": "JJD00039000010590",
+          "tracking_url": "https://tracking.example.com/dhl-parcel/JJD00039000010590",
+          "shipment_status": "in_transit",
+          "estimated_delivery_at": "2026-12-12",
+          "delivered_at": null,
+          "last_tracking_event_at": "2026-12-10T21:44:00+01:00",
+          "line_item_ids": [
+            105901,
+            105902
+          ]
+        }
+      ],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    },
+    {
+      "id": 5600001060,
+      "order_number": 1060,
+      "name": "#1060",
+      "email": "sanne.devries@example.com",
+      "created_at": "2026-12-11T07:26:14+01:00",
+      "updated_at": "2026-12-11T07:26:14+01:00",
+      "currency": "EUR",
+      "financial_status": "paid",
+      "fulfillment_status": null,
+      "cancelled_at": null,
+      "cancel_reason": null,
+      "customer": {
+        "id": 7300102,
+        "email": "sanne.devries@example.com",
+        "first_name": "Sanne",
+        "last_name": "de Vries"
+      },
+      "line_items": [
+        {
+          "id": 106001,
+          "title": "Linen Shirt, Relaxed Fit",
+          "variant_title": "M / Sage",
+          "sku": "LS-REL-M",
+          "quantity": 1,
+          "price": "89.00",
+          "fulfillment_status": null
+        },
+        {
+          "id": 106002,
+          "title": "Linen Napkin Set of 4",
+          "variant_title": null,
+          "sku": "LT-NAP-4",
+          "quantity": 1,
+          "price": "36.00",
+          "fulfillment_status": null
+        }
+      ],
+      "subtotal_price": "125.00",
+      "total_discounts": "0.00",
+      "total_shipping_price": "0.00",
+      "total_tax": "21.69",
+      "total_price": "125.00",
+      "discount_codes": [],
+      "shipping_lines": [
+        {
+          "title": "Standard",
+          "price": "0.00"
+        }
+      ],
+      "shipping_address": {
+        "first_name": "Sanne",
+        "last_name": "de Vries",
+        "address1": "Tulpenstraat 19",
+        "city": "Utrecht",
+        "zip": "3512 AB",
+        "country": "Netherlands",
+        "country_code": "NL"
+      },
+      "fulfillments": [],
+      "refunds": [],
+      "note": null,
+      "tags": []
+    }
+  ]
+}

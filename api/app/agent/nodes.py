@@ -1,0 +1,303 @@
+"""The graph's nodes. Each takes the state and returns only the keys it changes.
+
+Two nodes call the model (classify, draft_reply), two call tools (lookup_order,
+search_policies), and the rest is plain code: the policy gate, the human-approval
+interrupt and finalize.
+"""
+
+import logging
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from langgraph.types import interrupt
+
+from app.agent.gate import GateInput, approval_reasons
+from app.agent.mock_llm import extract_order_number, mock_classify, mock_draft
+from app.agent.order_facts import order_facts
+from app.agent.prompts import classify_messages, draft_messages
+from app.agent.safety import detect_prompt_injection
+from app.agent.schemas import (
+    ORDER_CATEGORIES,
+    DraftReply,
+    HumanDecision,
+    HumanDecisionRecord,
+    PolicyHitRecord,
+    TicketClassification,
+    TicketInput,
+    ToolCallRecord,
+)
+from app.agent.state import AgentState
+from app.llm.chat import StructuredChat
+from app.orders.models import Order
+from app.orders.provider import OrdersProvider, normalize_order_number
+from app.rag.search import MAX_QUERY_CHARS, PolicyHit
+
+logger = logging.getLogger(__name__)
+
+POLICY_SEARCH_K = 4
+# The search query keeps the start of the body; the intent and subject carry the gist.
+SEARCH_BODY_CHARS = 300
+
+PolicySearch = Callable[[str, int], Awaitable[list[PolicyHit]]]
+
+
+@dataclass(frozen=True)
+class AgentDeps:
+    """Everything the nodes need from outside. Tests swap any of these."""
+
+    chat: StructuredChat
+    orders: OrdersProvider
+    search_policies: PolicySearch
+    auto_approve_threshold: float
+
+
+class AgentNodes:
+    def __init__(self, deps: AgentDeps) -> None:
+        self.deps = deps
+
+    async def classify(self, state: AgentState) -> AgentState:
+        ticket = state["ticket"]
+        result = await self.deps.chat.complete(
+            task="classify",
+            messages=classify_messages(ticket),
+            output_model=TicketClassification,
+            mock=lambda: mock_classify(ticket["subject"], ticket["body"]),
+        )
+        return AgentState(
+            category=result.category,
+            confidence=result.confidence,
+            intent=result.intent,
+            order_number=stated_order_number(result.order_number, ticket),
+            injection_signals=detect_prompt_injection(ticket_text(ticket)),
+        )
+
+    async def lookup_order(self, state: AgentState) -> AgentState:
+        ticket = state["ticket"]
+        number = state.get("order_number")
+        if number:
+            order = await self.deps.orders.get_order(number)
+            if order is None:
+                call = tool_call("lookup_order", {"order_number": number}, "not found")
+                return AgentState(
+                    order_lookup="not_found",
+                    order=None,
+                    tool_calls=[*state["tool_calls"], call],
+                )
+            mismatch = order.email.casefold() != ticket["customer_email"].casefold()
+            summary = describe_order(order)
+            if mismatch:
+                summary += "; belongs to a different email address than the sender"
+            return AgentState(
+                order_lookup="found",
+                order=order.model_dump(mode="json"),
+                order_email_mismatch=mismatch,
+                tool_calls=[
+                    *state["tool_calls"],
+                    tool_call("lookup_order", {"order_number": number}, summary),
+                ],
+            )
+
+        email = ticket["customer_email"]
+        orders = await self.deps.orders.find_orders_by_email(email)
+        if not orders:
+            call = tool_call("find_orders_by_email", {"email": email}, "no orders")
+            return AgentState(
+                order_lookup="none_for_email", tool_calls=[*state["tool_calls"], call]
+            )
+        latest = orders[0]
+        result = f"{len(orders)} order(s); using the most recent: {describe_order(latest)}"
+        return AgentState(
+            order_lookup="found_by_email",
+            order=latest.model_dump(mode="json"),
+            order_number=str(latest.order_number),
+            tool_calls=[
+                *state["tool_calls"],
+                tool_call("find_orders_by_email", {"email": email}, result),
+            ],
+        )
+
+    async def search_policies(self, state: AgentState) -> AgentState:
+        query = search_query(state)
+        hits = await self.deps.search_policies(query, POLICY_SEARCH_K)
+        records = [hit_record(hit) for hit in hits]
+        found = ", ".join(hit.chunk_id for hit in hits) or "nothing"
+        call = tool_call(
+            "search_policies",
+            {"query": query, "k": POLICY_SEARCH_K},
+            f"{len(hits)} chunk(s): {found}",
+        )
+        return AgentState(policy_hits=records, tool_calls=[*state["tool_calls"], call])
+
+    async def draft_reply(self, state: AgentState) -> AgentState:
+        ticket = state["ticket"]
+        hits = state["policy_hits"]
+        withheld = state["order_email_mismatch"]
+        order = None if withheld or not state["order"] else Order.model_validate(state["order"])
+        draft = await self.deps.chat.complete(
+            task="draft_reply",
+            messages=draft_messages(
+                ticket,
+                category=state["category"],
+                intent=state["intent"],
+                order_facts=order_facts(order) if order else no_order_note(state),
+                policy_hits=hits,
+            ),
+            output_model=DraftReply,
+            mock=lambda: mock_draft(
+                customer_name=ticket["customer_name"],
+                received_at=ticket["received_at"],
+                category=state["category"],
+                order=order,
+                order_number=state.get("order_number"),
+                details_withheld=withheld,
+                policy_hits=hits,
+            ),
+        )
+        valid, invalid = split_citations(draft.cited_chunk_ids, hits)
+        if invalid:
+            logger.warning(
+                "Ticket %s: dropped citations of chunks that were not retrieved: %s",
+                ticket["ticket_id"],
+                invalid,
+            )
+        return AgentState(
+            draft_reply=draft.reply,
+            citations=valid,
+            invalid_citations=invalid,
+            decision_summary=draft.decision_summary,
+        )
+
+    async def policy_gate(self, state: AgentState) -> AgentState:
+        reasons = approval_reasons(
+            GateInput(
+                category=state["category"],
+                confidence=state["confidence"],
+                auto_approve_threshold=self.deps.auto_approve_threshold,
+                ticket_text=ticket_text(state["ticket"]),
+                draft_reply=state["draft_reply"],
+                order_lookup=state["order_lookup"],
+                order_email_mismatch=state["order_email_mismatch"],
+                injection_signals=state["injection_signals"],
+                invalid_citations=state["invalid_citations"],
+                citation_count=len(state["citations"]),
+            )
+        )
+        return AgentState(approval_required=bool(reasons), approval_reasons=reasons)
+
+    async def human_approval(self, state: AgentState) -> AgentState:
+        # Pauses the graph here. The state is already checkpointed, so the process can
+        # stop; `TicketAgent.resume` continues from this line with the staff decision.
+        answer = interrupt(
+            {
+                "ticket_id": state["ticket"]["ticket_id"],
+                "approval_reasons": state["approval_reasons"],
+                "draft_reply": state["draft_reply"],
+            }
+        )
+        decision = HumanDecision.model_validate(answer)
+        return AgentState(
+            human_decision=HumanDecisionRecord(
+                action=decision.action, reply_text=decision.reply_text, note=decision.note
+            )
+        )
+
+    async def finalize(self, state: AgentState) -> AgentState:
+        if not state["approval_required"]:
+            return AgentState(final_status="auto_approved", final_reply=state["draft_reply"])
+        decision = state.get("human_decision")
+        if decision is None:
+            # The graph only reaches finalize through human_approval when approval is
+            # required, so this is a bug guard: never send without the decision.
+            raise RuntimeError("approval is required but no human decision was recorded")
+        if decision["action"] == "approve":
+            return AgentState(final_status="approved", final_reply=state["draft_reply"])
+        if decision["action"] == "edit":
+            return AgentState(final_status="approved", final_reply=decision["reply_text"])
+        return AgentState(final_status="rejected", final_reply=None)
+
+
+# --- Routing (conditional edges) ---------------------------------------------------------
+
+
+def route_after_classify(state: AgentState) -> Literal["lookup_order", "search_policies"]:
+    if state.get("order_number") or state["category"] in ORDER_CATEGORIES:
+        return "lookup_order"
+    return "search_policies"
+
+
+def route_after_gate(state: AgentState) -> Literal["human_approval", "finalize"]:
+    return "human_approval" if state["approval_required"] else "finalize"
+
+
+# --- Helpers --------------------------------------------------------------------------
+
+
+def ticket_text(ticket: TicketInput) -> str:
+    return f"{ticket['subject']}\n{ticket['body']}"
+
+
+def stated_order_number(model_answer: str | None, ticket: TicketInput) -> str | None:
+    """The order number the ticket states, or None.
+
+    A number from the model is kept only if it actually appears in the ticket, so a
+    hallucinated number can never trigger a lookup. Otherwise a regex looks for one.
+    """
+    number = normalize_order_number(model_answer) if model_answer else None
+    if number and number in ticket_text(ticket):
+        return number
+    return extract_order_number(ticket_text(ticket))
+
+
+def describe_order(order: Order) -> str:
+    fulfillment = order.fulfillment_status or "unfulfilled"
+    cancelled = ", cancelled" if order.cancelled_at else ""
+    return f"{order.name} ({order.financial_status}, {fulfillment}{cancelled})"
+
+
+def search_query(state: AgentState) -> str:
+    ticket = state["ticket"]
+    query = f"{state['intent']} {ticket['subject']}. {ticket['body'][:SEARCH_BODY_CHARS]}"
+    return " ".join(query.split())[:MAX_QUERY_CHARS]
+
+
+def hit_record(hit: PolicyHit) -> PolicyHitRecord:
+    return PolicyHitRecord(
+        chunk_id=hit.chunk_id,
+        doc_slug=hit.doc_slug,
+        doc_title=hit.doc_title,
+        heading=hit.heading,
+        content=hit.content,
+        content_hash=hit.content_hash,
+        score=round(hit.score, 4),
+    )
+
+
+def no_order_note(state: AgentState) -> str:
+    if state["order_email_mismatch"]:
+        return (
+            "An order with this number exists but belongs to a different email address than "
+            "the sender. Its details are withheld: do not share or guess any."
+        )
+    if state["order_lookup"] == "not_found":
+        return f"No order with the number {state.get('order_number')} exists."
+    return "No order was identified for this ticket."
+
+
+def split_citations(
+    cited_ids: Sequence[str], hits: Sequence[PolicyHitRecord]
+) -> tuple[list[PolicyHitRecord], list[str]]:
+    """Keep citations of retrieved chunks (in cited order, once each); return the rest."""
+    retrieved = {hit["chunk_id"]: hit for hit in hits}
+    valid: list[PolicyHitRecord] = []
+    invalid: list[str] = []
+    for chunk_id in dict.fromkeys(cited_ids):
+        if chunk_id in retrieved:
+            valid.append(retrieved[chunk_id])
+        else:
+            invalid.append(chunk_id)
+    return valid, invalid
+
+
+def tool_call(tool: str, tool_input: dict[str, Any], result: str) -> ToolCallRecord:
+    return ToolCallRecord(tool=tool, input=tool_input, result=result)

@@ -43,14 +43,16 @@ Backend (run in `api/`):
 - Lint and format: `uv run ruff check` and `uv run ruff format --check`
 - Type check: `uv run mypy`
 - Tests: `uv run pytest` (integration tests need the database; they skip locally when it is unreachable and fail in CI)
-- Migrations: `uv run python -m app.migrate`
+- Migrations: `uv run python -m app.migrate` (also creates or upgrades LangGraph's checkpoint tables)
 - Ingest the seed policies for retrieval: `uv run python -m app.rag.ingest` (idempotent: only new or changed chunks are embedded; the Docker entrypoint runs it after migrations)
+- Demo tickets: `uv run python -m app.tickets.seed_demo` (creates and processes 10 demo tickets; idempotent; needs migrations and ingest first; refuses to use a real model unless given `--allow-real-llm`)
 - Run the API locally: `uv run uvicorn app.main:app --reload --loop asyncio:SelectorEventLoop` (the selector loop is required on Windows)
 
 From the repository root:
 
 - Database only: `docker compose up -d db` (published on host port 5433)
 - Full stack: `docker compose up -d --build`
+- Demo tickets on the running stack: `docker compose exec api python -m app.tickets.seed_demo`
 - Design gate tests: `bash scripts/tests/design-gate.test.sh`
 
 ## Engineering rules

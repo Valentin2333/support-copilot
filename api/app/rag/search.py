@@ -20,7 +20,7 @@ POOL_TIMEOUT_SECONDS = 2.0
 # Filtering on the model keeps vectors from different models (and dimensions) apart.
 # Ties are broken by chunk id, so results are deterministic.
 SEARCH_SQL = """
-SELECT c.id, c.doc_slug, d.title, c.heading_path, c.content,
+SELECT c.id, c.doc_slug, d.title, c.heading_path, c.content, c.content_hash,
        1 - (c.embedding <=> %(query)s::vector) AS score
 FROM policy_chunks AS c
 JOIN policy_documents AS d ON d.slug = c.doc_slug
@@ -36,6 +36,9 @@ class PolicyHit(BaseModel):
     doc_title: str = Field(examples=["Refund policy"])
     heading: str = Field(examples=["Refund policy > How you get your money back"])
     content: str
+    content_hash: str = Field(
+        description="sha256 of the embedded text; store it with a citation to detect later edits."
+    )
     score: float = Field(description="Cosine similarity: 1 is identical, 0 is unrelated.")
 
 
@@ -75,7 +78,8 @@ async def search_policies(
             doc_title=doc_title,
             heading=heading,
             content=content,
+            content_hash=content_hash,
             score=float(score),
         )
-        for chunk_id, doc_slug, doc_title, heading, content, score in rows
+        for chunk_id, doc_slug, doc_title, heading, content, content_hash, score in rows
     ]
