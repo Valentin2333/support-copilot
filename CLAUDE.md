@@ -54,6 +54,14 @@ From the repository root:
 - Full stack: `docker compose up -d --build`
 - Demo tickets on the running stack: `docker compose exec api python -m app.tickets.seed_demo`
 - Design gate tests: `bash scripts/tests/design-gate.test.sh`
+- Shortcuts on macOS, Linux and CI: `make test`, `make lint`, `make eval` (Windows has no make; use the commands below)
+
+Eval suite (from the repository root; runs in the API's environment; needs the database, migrations and ingest; see `evals/README.md`):
+
+- Run (mock mode by default): `uv run --project api python -m evals.run` (`--limit N`, `--case ID`, `--tag TAG`, `--no-judge`; exit 1 if a safety gate is below 100%, 2 if the run fails; refuses a real model unless given `--allow-real-llm`)
+- Compare two runs: `uv run --project api python -m evals.compare OLD.json NEW.json`
+- Lint, format and type check: `uv run --project api ruff check evals`, `uv run --project api ruff format --check evals` and `uv run --project api mypy --config-file evals/mypy.ini evals`
+- Unit tests of the suite (no database): `uv run --project api pytest evals`
 
 ## Engineering rules
 

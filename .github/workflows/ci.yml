@@ -68,3 +68,82 @@ jobs:
 
       - name: Tests (unit + integration)
         run: uv run --locked pytest
+
+  # The eval suite in mock mode, against the real graph, gate and pgvector search.
+  # Fails if a safety gate is below 100% or the runner errors; every other metric is
+  # reported in the job summary and the uploaded report. No secrets, no paid APIs.
+  evals:
+    name: Evals
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      db:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: copilot
+          POSTGRES_PASSWORD: copilot
+          POSTGRES_DB: copilot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U copilot -d copilot"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      APP_ENV: test
+      LLM_MOCK: "true"
+      DATABASE_URL: postgresql://copilot:copilot@localhost:5432/copilot
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: api/uv.lock
+
+      - name: Install dependencies
+        working-directory: api
+        run: uv sync --locked
+
+      - name: Lint, format and type-check the eval suite
+        run: |
+          uv run --project api --locked ruff check evals
+          uv run --project api --locked ruff format --check evals
+          uv run --project api --locked mypy --config-file evals/mypy.ini evals
+
+      - name: Eval suite unit tests
+        run: uv run --project api --locked pytest evals
+
+      - name: Apply migrations
+        working-directory: api
+        run: uv run --locked python -m app.migrate
+
+      - name: Ingest policies
+        working-directory: api
+        run: uv run --locked python -m app.rag.ingest
+
+      - name: Run evals (mock mode)
+        run: uv run --project api --locked python -m evals.run
+
+      - name: Job summary
+        if: always()
+        run: |
+          if [ -f evals/reports/latest.md ]; then
+            cat evals/reports/latest.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No eval report was written." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-report
+          path: |
+            evals/reports/*.md
+            evals/reports/*.json
+          if-no-files-found: warn
