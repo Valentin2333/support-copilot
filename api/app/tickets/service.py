@@ -121,7 +121,7 @@ async def decide_ticket(
 
 async def _finished_outcome(agent: TicketAgent, ticket_id: UUID) -> AgentOutcome:
     try:
-        outcome = await agent.outcome(str(ticket_id))
+        outcome = await agent.finish(str(ticket_id))
     except RuntimeError as error:
         raise TicketStateError(f"ticket {ticket_id} has no paused or finished run") from error
     if outcome.status == "awaiting_approval" or outcome.state.get("human_decision") is None:

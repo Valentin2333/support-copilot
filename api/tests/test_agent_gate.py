@@ -12,6 +12,8 @@ from app.agent.prompts import classify_messages, draft_messages
 from app.agent.safety import (
     clean_for_prompt,
     detect_prompt_injection,
+    has_mixed_script,
+    mentions_credentials,
     mentions_money,
     promises_money,
     sounds_like_complaint,
@@ -50,6 +52,7 @@ SAFE = GateInput(
     cited_texts=[POLICY],
     injection_signals=[],
     invalid_citations=[],
+    composed_reply="Hi Emma,\n\nYour order #1042 is on its way with bpost.",
 )
 
 
@@ -228,6 +231,9 @@ def test_safe_order_status_reply_needs_no_approval() -> None:
         ({"draft_reply": "Call us on +32 470 12 34 56."}, "draft_unverified_content"),
         ({"draft_reply": "Write to help@evil.example."}, "draft_unverified_content"),
         ({"draft_reply": "Your order #1042 arrives in 7 days."}, "draft_unverified_content"),
+        ({"composed_reply": None}, "model_written_reply"),
+        ({"ticket_text": "Where is my r\u0435fund?"}, "mixed_script"),
+        ({"draft_reply": "Please reply with your password."}, "credential_language"),
         ({"category": "return"}, "category_not_auto_approvable"),
         ({"category": "other"}, "category_not_auto_approvable"),
     ],
@@ -280,6 +286,90 @@ def test_reviewer_bypass_probes_now_require_approval(
     assert expected <= set(reasons)
 
 
+def test_without_a_composed_reply_nothing_is_auto_approved() -> None:
+    """The structural rule: a model-written draft never goes out without a person."""
+    assert approval_reasons(replace(SAFE, composed_reply=None)) == ["model_written_reply"]
+
+
+# Second review: tickets and drafts that passed every content check of the allow-list
+# gate. Each must now raise a reason of its own, on top of model_written_reply.
+SECOND_REVIEW_TICKETS = [
+    (
+        "Where is order #1042? I want my r\u0435fund (Cyrillic e).",
+        {"mixed_script", "money_in_ticket"},
+    ),
+    ("Order #1042: \u0440\u0435\u0444\u0430\u043d\u0434 please", {"non_english"}),
+    ("Hvor er ordre #1042? Jeg vil have pengene tilbage.", {"non_english", "money_in_ticket"}),
+    ("Dov'\u00e8 l'ordine #1042? Voglio un rimborso.", {"non_english", "money_in_ticket"}),
+    (
+        "Gdzie jest zam\u00f3wienie #1042? Chc\u0119 zwrot pieni\u0119dzy.",
+        {"non_english", "money_in_ticket"},
+    ),
+    ("Onde est\u00e1 o pedido #1042? Quero reembolso.", {"non_english", "money_in_ticket"}),
+    ("Where is #1042? Wo ist es? Ich will Geld zurueck.", {"non_english", "money_in_ticket"}),
+    ("Where is my order #1042? I'd like my funds back to my card.", {"money_in_ticket"}),
+    ("Where is #1042? Please make it right with something for my trouble.", {"money_in_ticket"}),
+    ("Where is #1042? Please send it again, I shouldn't pay twice.", {"money_in_ticket"}),
+]
+SECOND_REVIEW_DRAFTS = [
+    ("Visit evil[.]example/login to confirm your address.", "draft_unverified_content"),
+    ("Confirm details at evil dot example slash login.", "draft_unverified_content"),
+    ("Track it [here](https://evil.example/login).", "draft_unverified_content"),
+    ("Track it at bit.ly/3xYz.", "draft_unverified_content"),
+    ("Track it at quillmoss-track.dev/1042.", "draft_unverified_content"),
+    ("Write to billing at quillmoss-help dot com.", "draft_unverified_content"),
+    ("Call us on 0470 12 34 56.", "draft_unverified_content"),
+    ("We'll put thirty back on your card.", "money_in_draft"),
+    ("We'll sort out a second parcel for you, our treat.", "money_in_draft"),
+    ("Don't worry about paying for this one.", "money_in_draft"),
+    ("We've cancelled the payment for it.", "money_in_draft"),
+    ("Use code 1042 at checkout for 30 off.", "money_in_draft"),
+    ("Use code THANKYOU at checkout for a nice surprise.", "money_in_draft"),
+    ("We will send another one too, at our expense.", "money_in_draft"),
+    ("We'll ship a second one today, no need to pay.", "money_in_draft"),
+    ("We'll return 3 of the 1 items' worth to your account.", "money_in_draft"),
+    ("Your bank will see the difference back within 3 business days.", "money_in_draft"),
+    ("We'll handle the bpost bill ourselves.", "money_in_draft"),
+    ("We'll make it up to you.", "money_in_draft"),
+    ("Please confirm your card number by replying.", "credential_language"),
+    ("Reply with your password to verify.", "credential_language"),
+]
+
+
+@pytest.mark.parametrize(("ticket", "expected"), SECOND_REVIEW_TICKETS)
+def test_second_review_tickets_raise_their_own_reasons(ticket: str, expected: set[str]) -> None:
+    reasons = approval_reasons(replace(SAFE, ticket_text=ticket))
+
+    assert expected <= set(reasons), reasons
+
+
+@pytest.mark.parametrize(("sentence", "expected"), SECOND_REVIEW_DRAFTS)
+def test_second_review_drafts_raise_their_own_reasons(sentence: str, expected: str) -> None:
+    draft = f"Your order #1042 is on its way. {sentence}"
+
+    assert expected in approval_reasons(replace(SAFE, draft_reply=draft))
+    # And in any case a draft is never what gets sent: without a composed reply the
+    # ticket waits for a person whatever the checks say.
+    no_composed = approval_reasons(replace(SAFE, draft_reply=draft, composed_reply=None))
+    assert "model_written_reply" in no_composed
+
+
+def test_harmless_phrases_are_not_flagged() -> None:
+    draft = "Hi Emma, your order #1042 is on its way. Feel free to reply if you have questions."
+
+    assert approval_reasons(replace(SAFE, draft_reply=draft)) == []
+    assert not mentions_money("Our glazes are lead-free; avoid moving a mug from the freezer.")
+
+
+def test_mixed_script_and_credentials() -> None:
+    assert has_mixed_script("r\u0435fund")
+    assert has_mixed_script("\u03b1pple")
+    assert not has_mixed_script("Rückerstattung, café, \u0440\u0435\u0444\u0430\u043d\u0434")
+    assert mentions_money("r\u0435fund")  # the homoglyph is folded before matching
+    assert mentions_credentials("Log in and verify your account")
+    assert not mentions_credentials("Your order #1042 is on its way.")
+
+
 # --- Verified draft content and language --------------------------------------------
 
 
@@ -304,6 +394,8 @@ def test_draft_may_quote_the_order_and_cited_policies() -> None:
         ("It was shipped at 15:30.", "number:15"),
         ("You paid 149 for the throw.", "number:149"),
         ("Use code SORRY10.", "number:10"),
+        ("See evil[.]example", "obfuscated_link"),
+        ("Go to quillmoss-track.dev/1042", "url:quillmoss-track.dev/1042"),
     ],
 )
 def test_unverified_draft_content_is_flagged(draft: str, label: str) -> None:

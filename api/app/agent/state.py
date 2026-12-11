@@ -38,6 +38,9 @@ class AgentState(TypedDict, total=False):
     citations: list[PolicyHitRecord]  # the retrieved chunks the draft cites
     invalid_citations: list[str]  # cited IDs that were not retrieved (dropped)
     decision_summary: str
+    # compose_reply: the code-composed reply, the only kind that can be sent without a person
+    composed_reply: str | None
+    composed_citations: list[PolicyHitRecord]
     # every node that calls a tool appends here
     tool_calls: list[ToolCallRecord]
     # policy_gate
@@ -62,6 +65,8 @@ def initial_state(ticket: TicketInput) -> AgentState:
         policy_hits=[],
         citations=[],
         invalid_citations=[],
+        composed_reply=None,
+        composed_citations=[],
         tool_calls=[],
         approval_required=True,
         approval_reasons=[],

@@ -15,13 +15,14 @@ import psycopg
 import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
+from langgraph.types import Command
 from psycopg_pool import AsyncConnectionPool
 
 from app.agent.checkpointer import postgres_checkpointer
 from app.agent.factory import create_ticket_agent
-from app.agent.graph import TicketAgent
+from app.agent.graph import TicketAgent, thread_config
 from app.agent.nodes import AgentDeps
-from app.agent.schemas import HumanDecision
+from app.agent.schemas import HumanDecision, ResumePayload
 from app.config import Settings
 from app.db import create_pool
 from app.llm.embeddings import MOCK_EMBEDDING_MODEL, embed_texts
@@ -146,14 +147,19 @@ async def test_order_status_ticket_is_auto_approved_and_stored(
 
     assert ticket.status == "auto_approved"
     assert ticket.approval_required is False
-    assert ticket.final_reply == ticket.draft_reply
+    # The code-composed reply is sent, citing the shipping policy it is based on.
+    assert ticket.final_reply is not None
+    assert "#1042" in ticket.final_reply
+    assert "https://tracking.example.com/bpost/" in ticket.final_reply
     assert (ticket.decision_action, ticket.decided_by) == ("auto", "policy_gate")
     assert ticket.decided_at is not None
     assert ticket.order_number == "1042"
     assert ticket.order_snapshot is not None
     assert ticket.order_snapshot["name"] == "#1042"
     assert [call.tool for call in ticket.tool_calls] == ["lookup_order", "search_policies"]
-    assert ticket.citations
+    assert [citation.chunk_id for citation in ticket.citations] == [
+        "shipping-and-delivery#tracking-your-order"
+    ]
     assert ticket.citations[0].content
     assert ticket.decision_summary
 
@@ -267,6 +273,36 @@ async def test_a_row_left_behind_by_its_graph_is_repaired_by_the_next_decision(
     assert (repaired.decision_action, repaired.decided_by) == ("approve", "staff")
     assert repaired.decision_note == "first"
     assert repaired.decided_at is not None
+
+
+@pytest.mark.asyncio
+async def test_a_run_that_crashed_before_finalize_is_completed_by_the_next_decision(
+    pool: AsyncConnectionPool, prepared_database: Settings
+) -> None:
+    """The decision was checkpointed after human_approval, then the process died before
+    finalize and before the row was saved. The recorded decision is completed, not lost
+    and not replaced."""
+    created = await service.create_ticket(pool, new_ticket(*REFUND))
+    agent = create_ticket_agent(pool, prepared_database, SeedOrdersProvider())
+    paused = await service.process_ticket(pool, agent, created.ticket.id)
+    payload = ResumePayload(
+        decision=HumanDecision(action="edit", reply_text="Edited by staff."),
+        decided_by="staff",
+        decided_at=datetime.now(UTC),
+    )
+    await agent.graph.ainvoke(
+        Command(resume=payload.model_dump(mode="json")),
+        thread_config(str(paused.id)),
+        interrupt_after=["human_approval"],
+    )
+
+    with pytest.raises(service.TicketNotAwaitingApproval) as refused:
+        await service.decide_ticket(pool, agent, paused.id, HumanDecision(action="reject"))
+
+    assert str(refused.value) == "ticket was already decided (approved)"
+    repaired = await service.get_ticket(pool, paused.id, MOCK_EMBEDDING_MODEL)
+    assert (repaired.status, repaired.decision_action) == ("approved", "edit")
+    assert repaired.final_reply == "Edited by staff."
 
 
 def test_edit_and_reject_through_the_api(prepared_database: Settings) -> None:
@@ -416,3 +452,7 @@ def test_demo_seed_is_idempotent(prepared_database: Settings) -> None:
     assert "prompt_injection_suspected" in injection.approval_reasons
     assert "order_not_found" in by_subject["Order #9999 hasn't arrived"].approval_reasons
     assert by_subject["Where is my order #1042?"].status == "auto_approved"
+    faq_answer = by_subject["Will the linen shirt shrink?"]
+    assert faq_answer.status == "auto_approved"
+    assert faq_answer.final_reply is not None
+    assert "shrinks less than 3 percent" in faq_answer.final_reply

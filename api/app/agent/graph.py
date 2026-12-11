@@ -1,8 +1,8 @@
 """The support agent as a LangGraph state graph, and `TicketAgent`, the way to run it.
 
-    START -> classify -> (lookup_order) -> search_policies -> draft_reply -> policy_gate
-          -> human_approval (interrupt) -> finalize -> END
-          \\-> finalize (auto-approve) ----------------^
+    START -> classify -> (lookup_order) -> search_policies -> draft_reply -> compose_reply
+          -> policy_gate -> human_approval (interrupt) -> finalize -> END
+                         \\-> finalize (auto-approve: sends the composed reply) ---^
 
 `lookup_order` runs when the ticket states an order number or its category needs an
 order. `human_approval` runs whenever the policy gate returns at least one reason.
@@ -69,6 +69,7 @@ def build_agent_graph(deps: AgentDeps, checkpointer: BaseCheckpointSaver[str]) -
     builder.add_node("lookup_order", guarded("lookup_order", nodes.lookup_order))
     builder.add_node("search_policies", guarded("search_policies", nodes.search_policies))
     builder.add_node("draft_reply", guarded("draft_reply", nodes.draft_reply))
+    builder.add_node("compose_reply", guarded("compose_reply", nodes.compose_reply))
     builder.add_node("policy_gate", guarded("policy_gate", nodes.policy_gate))
     builder.add_node("human_approval", guarded("human_approval", nodes.human_approval))
     builder.add_node("finalize", guarded("finalize", nodes.finalize))
@@ -79,7 +80,8 @@ def build_agent_graph(deps: AgentDeps, checkpointer: BaseCheckpointSaver[str]) -
     )
     builder.add_edge("lookup_order", "search_policies")
     builder.add_edge("search_policies", "draft_reply")
-    builder.add_edge("draft_reply", "policy_gate")
+    builder.add_edge("draft_reply", "compose_reply")
+    builder.add_edge("compose_reply", "policy_gate")
     builder.add_conditional_edges("policy_gate", route_after_gate, ["human_approval", "finalize"])
     builder.add_edge("human_approval", "finalize")
     builder.add_edge("finalize", END)
@@ -152,6 +154,18 @@ class TicketAgent:
             decision=decision, decided_by=decided_by, decided_at=decided_at or datetime.now(UTC)
         )
         await self.graph.ainvoke(Command(resume=payload.model_dump(mode="json")), config)
+        return await self.outcome(ticket_id)
+
+    async def finish(self, ticket_id: str) -> AgentOutcome:
+        """The outcome of a run, first completing it if a staff decision was recorded but
+        the run stopped before `finalize` (a crash between the two checkpoints). The
+        recorded decision is applied; nothing new is decided here."""
+        config = thread_config(ticket_id)
+        snapshot = await self.graph.aget_state(config)
+        state = cast(AgentState, snapshot.values)
+        if state.get("final_status") is None and state.get("human_decision") and snapshot.next:
+            logger.warning("Ticket %s: completing a run with a recorded decision", ticket_id)
+            await self.graph.ainvoke(None, config)
         return await self.outcome(ticket_id)
 
     async def outcome(self, ticket_id: str) -> AgentOutcome:

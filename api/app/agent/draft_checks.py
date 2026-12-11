@@ -1,10 +1,10 @@
-"""Allow-list checks for auto-approval: is the ticket English, and does the draft contain
-only content we can vouch for?
+"""Checks for the policy gate: is the ticket English, and does the model's draft contain
+only content we can trace to the order or the cited policies?
 
-A draft may go out on its own only if every link, contact detail and number in it comes
-from a trusted source: the order (number, tracking number and link, dates, quantities)
-or the policy chunks it cites. Anything else (a link a customer smuggled in, a phone
-number, a discount code, an amount) sends the ticket to a person.
+The model's draft is never sent without a person (only code-composed replies are), so
+these checks are defence in depth and reviewer hints: they flag a draft with a link, a
+contact detail or a number that does not come from the order (number, tracking number
+and link, dates, quantities) or the cited policy chunks.
 """
 
 import re
@@ -41,7 +41,15 @@ _OTHER = _wordset(
     "der das und ich mein meine nicht ist ein eine mit fur bitte danke bestellung paket wo "
     "wann noch "
     # Spanish
-    "el los las y mi pero con por para hola gracias pedido donde cuando"
+    "el los las y mi pero con por para hola gracias pedido donde cuando "
+    # Danish, Norwegian, Swedish
+    "jeg vil og ikke hvor hvornar ordre pakke pengene tilbage tak hej jag och inte var "
+    # Italian
+    "il di che non sono voglio ordine dov'e dove grazie ciao perche "
+    # Portuguese
+    "quero onde esta obrigado obrigada nao meu minha "
+    # Polish
+    "gdzie jest chce nie moje moja zamowienie dziekuje paczka kiedy"
 )
 _WORD = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)?")
 # Below this share of plain a-z letters the text is in another script.
@@ -64,11 +72,19 @@ def looks_english(text: str) -> bool:
 
 # --- Verified draft content ---------------------------------------------------------------
 
+# Any 'word.tld' token counts as a link, with or without a scheme or path.
 _URL = re.compile(
-    r"\b(?:https?://|www\.)[^\s<>\"')\]]+"
-    r"|\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|info|biz|xyz|ru|cn|example|link|app|site|"
-    r"online|shop|store|be|nl|de|fr|uk|eu)\b(?:/[^\s<>\"')\]]*)?",
+    r"\b(?:https?://|hxxps?://|www\.)[^\s<>\"')\]]+"
+    r"|\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b(?:/[^\s<>\"')\]]*)?",
     re.IGNORECASE,
+)
+# Links and addresses written to slip past a link check: 'evil[.]example',
+# 'evil dot example slash login', 'billing at help dot com'.
+_OBFUSCATED_LINK = re.compile(
+    r"\w\s*(\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)|\[at\]|\(at\))"
+    r"|\b[a-z0-9-]+ dot [a-z]{2,}\b"
+    r"|\bslash\b"
+    r"|\bhxxps?\b"
 )
 _EMAIL = re.compile(r"[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}", re.IGNORECASE)
 _INTERNATIONAL_PHONE = re.compile(r"\+\s?\d")
@@ -93,6 +109,8 @@ def unverified_content(
         url = match.group(0).rstrip(".,;:!?")
         if not _is_allowed_url(url, allowed_urls):
             problems.append(f"url:{url}")
+    if _OBFUSCATED_LINK.search(normalize_for_matching(text)):
+        problems.append("obfuscated_link")
     problems += [f"email:{email}" for email in _EMAIL.findall(text)]
     if _INTERNATIONAL_PHONE.search(text):
         problems.append("phone")

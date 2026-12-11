@@ -38,6 +38,9 @@ ApprovalReason = Literal[
     "category_not_auto_approvable",  # return or other
     "non_english",  # the ticket does not look like English; the text checks are tuned for it
     "draft_unverified_content",  # a link, contact detail or number not from order or policies
+    "mixed_script",  # a word mixes Latin with Cyrillic or Greek letters (homoglyph trick)
+    "credential_language",  # passwords, card numbers, log-ins, account verification
+    "model_written_reply",  # no code-composed reply exists; only a person may send the draft
 ]
 
 OrderLookup = Literal["not_needed", "found", "not_found", "found_by_email", "none_for_email"]

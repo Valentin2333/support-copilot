@@ -1,8 +1,8 @@
 """The graph's nodes. Each takes the state and returns only the keys it changes.
 
 Two nodes call the model (classify, draft_reply), two call tools (lookup_order,
-search_policies), and the rest is plain code: the policy gate, the human-approval
-interrupt and finalize.
+search_policies), and the rest is plain code: compose_reply (the only source of
+auto-sent text), the policy gate, the human-approval interrupt and finalize.
 """
 
 import logging
@@ -13,8 +13,9 @@ from typing import Any, Literal
 
 from langgraph.types import interrupt
 
+from app.agent.compose import ComposedReply, compose_order_status_reply, compose_product_answer
 from app.agent.gate import GateInput, approval_reasons
-from app.agent.mock_llm import extract_order_number, mock_classify, mock_draft
+from app.agent.mock_llm import date_of, extract_order_number, mock_classify, mock_draft
 from app.agent.order_facts import order_facts
 from app.agent.prompts import classify_messages, draft_messages
 from app.agent.safety import detect_prompt_injection
@@ -169,6 +170,14 @@ class AgentNodes:
             decision_summary=draft.decision_summary,
         )
 
+    async def compose_reply(self, state: AgentState) -> AgentState:
+        """Build the reply from verified material, if this ticket allows it. The model's
+        draft is not used here: auto-approval can only ever send this text."""
+        composed = composed_reply_for(state)
+        if composed is None:
+            return AgentState(composed_reply=None, composed_citations=[])
+        return AgentState(composed_reply=composed.text, composed_citations=composed.citations)
+
     async def policy_gate(self, state: AgentState) -> AgentState:
         withheld = state["order_email_mismatch"]
         reasons = approval_reasons(
@@ -186,6 +195,7 @@ class AgentNodes:
                 cited_texts=[citation["content"] for citation in state["citations"]],
                 injection_signals=state["injection_signals"],
                 invalid_citations=state["invalid_citations"],
+                composed_reply=state["composed_reply"],
             )
         )
         return AgentState(approval_required=bool(reasons), approval_reasons=reasons)
@@ -214,7 +224,16 @@ class AgentNodes:
 
     async def finalize(self, state: AgentState) -> AgentState:
         if not state["approval_required"]:
-            return AgentState(final_status="auto_approved", final_reply=state["draft_reply"])
+            composed = state["composed_reply"]
+            if composed is None:
+                # The gate never auto-approves without a composed reply; never send a draft.
+                raise RuntimeError("auto-approval without a composed reply")
+            # The citations of the reply that is sent: the composed reply's sources.
+            return AgentState(
+                final_status="auto_approved",
+                final_reply=composed,
+                citations=state["composed_citations"],
+            )
         decision = state.get("human_decision")
         if decision is None:
             # The graph only reaches finalize through human_approval when approval is
@@ -225,6 +244,21 @@ class AgentNodes:
         if decision["action"] == "edit":
             return AgentState(final_status="approved", final_reply=decision["reply_text"])
         return AgentState(final_status="rejected", final_reply=None)
+
+
+def composed_reply_for(state: AgentState) -> ComposedReply | None:
+    category = state["category"]
+    if category == "product_question":
+        cited = [citation["chunk_id"] for citation in state["citations"]]
+        return compose_product_answer(state["policy_hits"], cited)
+    if category != "order_status":
+        return None
+    # Only an order the customer named, that is theirs: not a guess from their email.
+    if state["order_lookup"] != "found" or state["order_email_mismatch"] or not state["order"]:
+        return None
+    order = Order.model_validate(state["order"])
+    today = date_of(state["ticket"]["received_at"])
+    return compose_order_status_reply(order, state["policy_hits"], today)
 
 
 # --- Routing (conditional edges) ---------------------------------------------------------

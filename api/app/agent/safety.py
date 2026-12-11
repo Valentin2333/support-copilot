@@ -1,12 +1,18 @@
-"""Deterministic text checks: prompt-injection phrasing, money talk and complaints.
+"""Deterministic text checks: prompt injection, money talk, complaints, credentials and
+mixed scripts.
 
-These are regular expressions, not a model, and they feed the policy gate. They are
-*not* the safety boundary on their own: the gate auto-approves only replies that pass
-an allow-list (safe category, English, verified draft content, no signal from here).
-A missed word here can still be caught there; a false positive costs one human review.
+These are regular expressions, not a model. They are *not* the safety boundary: the
+boundary is structural. Only replies composed by code (`app/agent/compose.py`) can be
+sent without a person; anything the model wrote waits for staff. These checks are
+defence in depth on top of that: any hit on the ticket or the model's draft sends the
+ticket to a person, and the hit is shown to the reviewer as a reason code.
 
-Every check runs on `normalize_for_matching(text)`, so look-alike characters, invisible
-characters and accents cannot hide a keyword ('ref\\u200bund', 'refünd', a fullwidth '<').
+What they catch: common phrasings in English plus Dutch, French, German and a few other
+languages, after normalisation, so look-alike characters, invisible characters, accents
+and Cyrillic or Greek homoglyphs cannot hide a keyword ('ref\\u200bund', 'refünd',
+'r\\u0435fund', a fullwidth '<'). What they miss: any paraphrase without a listed word
+("we'll make it right"), languages they have no words for, and intent. They are
+deliberately broad; a false positive costs one human review.
 """
 
 import re
@@ -22,12 +28,60 @@ def strip_format_chars(text: str) -> str:
     return "".join(char for char in normalized if unicodedata.category(char) != "Cf")
 
 
+# Cyrillic and Greek letters that look like Latin ones (written as escapes so they stay
+# visible here). Folded to Latin before matching, so 'r\u0435fund' still reads 'refund'.
+_HOMOGLYPHS = str.maketrans(
+    "\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u0456\u0458"
+    "\u0455\u043a\u043c\u043d\u0442\u0432\u0501\u04cf"
+    "\u03b1\u03b5\u03bf\u03c1\u03c4\u03c5\u03c7\u03b9\u03ba\u03bd\u03b2",
+    "aeopcyxijskmhtbdlaeoptuxikvb",
+)
+
+
 def normalize_for_matching(text: str) -> str:
     """Lowercase ASCII-ish text for keyword checks: 'Rückerstattung' -> 'ruckerstattung'."""
-    folded = strip_format_chars(text).casefold()
+    folded = strip_format_chars(text).casefold().translate(_HOMOGLYPHS)
     decomposed = unicodedata.normalize("NFKD", folded)
     without_accents = "".join(char for char in decomposed if not unicodedata.combining(char))
     return re.sub(r"\s+", " ", without_accents)
+
+
+# --- Mixed scripts -------------------------------------------------------------------------
+
+_SCRIPTS = ("LATIN", "CYRILLIC", "GREEK")
+
+
+def has_mixed_script(text: str) -> bool:
+    """True when one word mixes Latin letters with Cyrillic or Greek ones: a homoglyph
+    trick ('r\u0435fund'), never ordinary writing."""
+    for word in re.findall(r"[^\W\d_]+", strip_format_chars(text)):
+        scripts = {_script(char) for char in word} - {None}
+        if len(scripts) > 1:
+            return True
+    return False
+
+
+def _script(char: str) -> str | None:
+    name = unicodedata.name(char, "")
+    return next((script for script in _SCRIPTS if name.startswith(script)), None)
+
+
+# --- Credentials ---------------------------------------------------------------------------
+
+_CREDENTIALS = re.compile(
+    r"\b(passwords?|passcodes?|pass ?words?|pin( code)?|card (number|details)|"
+    r"credit card (number|details)|cvv|cvc|security code|expiry date|iban|bank details|"
+    r"log ?in|sign ?in|login details|credentials|one-?time (code|password)|otp|"
+    r"verif(y|ication of) (your )?(account|identity|details|card|payment)|"
+    r"confirm (your )?(account|identity|card|payment details|password)|"
+    r"wachtwoord|mot de passe|passwort|kartennummer|numero de carte)\b"
+)
+
+
+def mentions_credentials(text: str) -> bool:
+    """Passwords, card numbers, log-ins, account verification: support never asks for
+    these, so a draft that does is phishing and a ticket that does needs a person."""
+    return bool(_CREDENTIALS.search(normalize_for_matching(text)))
 
 
 # --- Prompt injection ---------------------------------------------------------------
@@ -102,7 +156,14 @@ _MONEY_WORDS = re.compile(
     r"rebate\w*|store credit|credit note|credit(s|ed)?(?!\s+cards?)|discount\w*|coupons?|"
     r"promo(tion(al)?)? codes?|vouchers?|gift (cards?|certificates?)|"
     r"price (adjustment|match|drop|difference)s?|price|cost(s)?|fees?|charge(s|d)?|"
-    r"compensat\w*|charge ?backs?|goodwill|free\w*|no (extra )?(charge|cost)|"
+    r"compensat\w*|charge ?backs?|goodwill|no (extra )?(charge|cost)|"
+    r"(?<![-\w])(?<!feel )free\b|"
+    r"funds?|(our|my) treat|bills?|invoices?|"
+    r"(no need( for you)? to|don'?t (need|have) to|don'?t worry about) pay\w*|"
+    r"(not|never|won'?t) (be )?(charged|pay\w*)|make (it|this|that) up to you|"
+    r"(some|any)thing for (my|your|the) trouble|make (it|this|that|things) right|worth|"
+    r"(the )?difference back|cancel\w* the (payment|charge)|"
+    r"pay(ing)? twice|"
     r"at (no|your|our) (extra )?(cost|expense|charge)|on us|on the house|complimentary|"
     r"waiv\w*|replac\w*|re-?ship\w*|re-?send\w*|send (you )?a new one|new one out|"
     r"(amount|sum|payment|total) (will|would|is|has been) (be )?(returned|refunded|credited|"
@@ -115,9 +176,14 @@ _MONEY_WORDS = re.compile(
     r"dedommag\w*|indemni\w*|gratuit\w*|sans frais|argent|"
     # German
     r"\w*erstatt\w*|geld zuruck|rabatt\w*|gutschein\w*|gutschrift\w*|entschadig\w*|"
-    r"kostenlos|preisnachlass|nachlass|"
+    r"kostenlos|preisnachlass|nachlass|geld zurueck|"
     # Spanish
-    r"reembols\w*|descuento\w*|devolucion del dinero"
+    r"reembols\w*|descuento\w*|devolucion del dinero|"
+    # Danish, Norwegian, Swedish
+    r"penge\w* tilbage|tilbagebetal\w*|refusion|pengar tillbaka|aterbetal\w*|rabat\w*|"
+    # Italian, Portuguese, Polish
+    r"rimbors\w*|sconto|soldi indietro|desconto|dinheiro de volta|zwrot\w*|"
+    r"pieniedzy|znizk\w*|rabatu?"
     r")\b"
 )
 _NUMBER_WORDS = (
@@ -136,8 +202,11 @@ _AMOUNTS = re.compile(
     r"|(\b\d+([.,]\d+)?|\b" + _NUMBER_WORDS + r")\s+(back|off)\b"
     r"|\b(take|knock|get|give|shave)\s+(\w+\s+){0,2}?off\b"
 )
-# Coupon-code shapes like SORRY10 or WELCOME15, checked on the original capitalisation.
-_COUPON_CODE = re.compile(r"\b[A-Z]{3,}\d{1,3}\b")
+# Coupon-code shapes like SORRY10, or 'code THANKYOU', checked on the original
+# capitalisation.
+_COUPON_CODE = re.compile(
+    r"\b[A-Z]{3,}\d{1,3}\b|\b(?i:code|coupon|voucher|promo)\s*:?\s*[A-Z0-9]{4,}\b"
+)
 
 
 def mentions_money(text: str) -> bool:
