@@ -2,6 +2,7 @@
 
 Run with `uv run python -m app.migrate`. Each file runs in its own transaction and
 is recorded in the `schema_migrations` table, so running this again is a no-op.
+Afterwards LangGraph's checkpoint tables are created or upgraded (also idempotent).
 """
 
 import logging
@@ -9,6 +10,7 @@ from pathlib import Path
 
 import psycopg
 
+from app.agent.checkpointer import setup_checkpoint_tables
 from app.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -61,6 +63,7 @@ def run_migrations(database_url: str, directory: Path = MIGRATIONS_DIR) -> list[
                 logger.info("Applying migration %s", path.name)
                 apply_migration(conn, path)
                 newly_applied.append(path.name)
+            setup_checkpoint_tables(database_url)
         finally:
             conn.execute("SELECT pg_advisory_unlock(%s)", (MIGRATION_LOCK_ID,))
     return newly_applied

@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The repository's `.env` file, used when running on the host. Real environment
@@ -26,6 +26,12 @@ class Settings(BaseSettings):
     # LiteLLM model name, used only when llm_mock is false. Mock mode always uses
     # app.llm.embeddings.MOCK_EMBEDDING_MODEL.
     embedding_model: str = "openrouter/openai/text-embedding-3-small"
+    # LiteLLM model name for the agent's chat calls (classify, draft), used only when
+    # llm_mock is false. Must support structured output (JSON schema) on OpenRouter.
+    llm_model: str = "openrouter/anthropic/claude-haiku-5.5"
+    # Tickets whose classification confidence is below this always go to a person,
+    # whatever else the policy gate decides. Between 0 and 1.
+    auto_approve_threshold: float = Field(default=0.85, ge=0.0, le=1.0)
 
 
 @lru_cache

@@ -249,5 +249,13 @@ def test_search_endpoint_returns_citable_hits(
     assert body["embedding_model"] == MOCK_EMBEDDING_MODEL
     assert len(body["hits"]) == 2
     first = body["hits"][0]
-    assert set(first) == {"chunk_id", "doc_slug", "doc_title", "heading", "content", "score"}
+    assert set(first) == {
+        "chunk_id",
+        "doc_slug",
+        "doc_title",
+        "heading",
+        "content",
+        "content_hash",
+        "score",
+    }
     assert first["chunk_id"].startswith("refund-policy#")
