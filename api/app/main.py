@@ -3,11 +3,14 @@
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import date, datetime
 
 from fastapi import FastAPI, Request, Response, status
 from psycopg_pool import AsyncConnectionPool
 
 from app.agent.factory import create_ticket_agent
+from app.analytics.routes import router as reports_router
+from app.analytics.scheduler import WeeklyReportScheduler, run_nightly_reports
 from app.config import Settings, get_settings
 from app.db import create_pool
 from app.health import LivenessResponse, ReadinessResponse, check_readiness
@@ -42,6 +45,8 @@ def create_app(
         runner = IntakeRunner(pool, app.state.agent, settings.intake_max_concurrency)
         app.state.intake = runner
         warn_if_signing_is_off(settings)
+        reports = start_report_scheduler(settings, pool)
+        app.state.report_scheduler = reports
         try:
             # Every LLM call made while the API runs is logged to llm_calls.
             async with llm_call_logging(PostgresCallLog(pool), settings):
@@ -51,6 +56,8 @@ def create_app(
                 finally:
                     await runner.close()
         finally:
+            if reports is not None:
+                await reports.close()
             await pool.close()
 
     app = FastAPI(title="Support Copilot API", version="0.1.0", lifespan=lifespan)
@@ -67,10 +74,26 @@ def create_app(
     app.include_router(policies_router)
     app.include_router(tickets_router)
     app.include_router(stats_router)
+    app.include_router(reports_router)
     app.include_router(intake_router)
     app.include_router(outbox_router)
     app.include_router(mock_shopify_router)
     return app
+
+
+def start_report_scheduler(
+    settings: Settings, pool: AsyncConnectionPool
+) -> WeeklyReportScheduler | None:
+    """The nightly weekly-report job (docs/adr/0006-analytics-and-baseline.md)."""
+    if not settings.reports_enabled:
+        return None
+
+    async def job(now: datetime) -> list[date]:
+        return await run_nightly_reports(pool, now)
+
+    scheduler = WeeklyReportScheduler(job, hour_utc=settings.report_hour_utc)
+    scheduler.start()
+    return scheduler
 
 
 def warn_if_signing_is_off(settings: Settings) -> None:

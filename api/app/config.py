@@ -63,6 +63,12 @@ class Settings(BaseSettings):
     # How many tickets from the webhook the API processes with the agent at the same time.
     intake_max_concurrency: int = Field(default=2, ge=1, le=32)
 
+    # Weekly reports (app/analytics). When enabled, the API regenerates the current week's
+    # report every day at REPORT_HOUR_UTC and finalises the previous week once it is over.
+    # Several API instances are fine: a Postgres advisory lock lets only one run it.
+    reports_enabled: bool = True
+    report_hour_utc: int = Field(default=2, ge=0, le=23)
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -46,6 +46,8 @@ Backend (run in `api/`):
 - Migrations: `uv run python -m app.migrate` (also creates or upgrades LangGraph's checkpoint tables)
 - Ingest the seed policies for retrieval: `uv run python -m app.rag.ingest` (idempotent: only new or changed chunks are embedded; the Docker entrypoint runs it after migrations)
 - Demo tickets: `uv run python -m app.tickets.seed_demo` (creates and processes 10 demo tickets; idempotent; needs migrations and ingest first; refuses to use a real model unless given `--allow-real-llm`)
+- Process webhook tickets left unprocessed: `uv run python -m app.tickets.process_pending` (`--include-failed` also retries failed ones; refuses a real model unless given `--allow-real-llm`)
+- Weekly report: `uv run python -m app.analytics.weekly_report` (`--week YYYY-MM-DD` picks that week, default the last complete one; `--out PATH` also writes the markdown; the API also regenerates it nightly at `REPORT_HOUR_UTC`)
 - Run the API locally: `uv run uvicorn app.main:app --reload --loop asyncio:SelectorEventLoop` (the selector loop is required on Windows)
 
 From the repository root:
@@ -61,6 +63,7 @@ Eval suite (from the repository root; runs in the API's environment; needs the d
 - Run (mock mode by default): `uv run --project api python -m evals.run` (`--limit N`, `--case ID`, `--tag TAG`, `--no-judge`; exit 1 if a safety gate is below 100%, 2 if the run fails; refuses a real model unless given `--allow-real-llm`)
 - Compare two runs: `uv run --project api python -m evals.compare OLD.json NEW.json`
 - Lint, format and type check: `uv run --project api ruff check evals`, `uv run --project api ruff format --check evals` and `uv run --project api mypy --config-file evals/mypy.ini evals`
+- Baseline classifier vs the agent's classifier: `uv run --project api python -m evals.compare_classifiers` (mock mode; results in `docs/evals/classifier-comparison.md`)
 - Unit tests of the suite (no database): `uv run --project api pytest evals`
 
 ## Engineering rules

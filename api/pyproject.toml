@@ -8,6 +8,7 @@ dependencies = [
     "langgraph==1.2.25",
     "langgraph-checkpoint-postgres==3.2.1",
     "litellm==1.112.1",
+    "pandas==3.1.2",
     "psycopg[binary,pool]>=3.3.10",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
@@ -18,9 +19,14 @@ dependencies = [
 dev = [
     "httpx2>=2.18.1",
     "mypy>=2.4.1",
+    "pandas-stubs==3.1.2.261202",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.7",
+    # The baseline classifier (app/ml) runs only offline, in the classifier comparison
+    # and its tests; the API never imports it. Keeping it (and SciPy, ~190 MB) out of
+    # the runtime image: docs/adr/0006-analytics-and-baseline.md.
+    "scikit-learn==1.9.1",
 ]
 
 [tool.uv]
@@ -37,6 +43,9 @@ constraint-dependencies = [
     "langgraph-sdk==0.4.14",
     "langsmith==0.16.7",
     "zstandard<0.26",
+    # Pulled in by scikit-learn. 2.31.0 was four days old when pandas and scikit-learn
+    # were added (docs/adr/0006-analytics-and-baseline.md); 2.30.0 had a week behind it.
+    "narwhals==2.30.0",
 ]
 
 # --- Ruff -------------------------------------------------------------------
@@ -78,6 +87,12 @@ plugins = ["pydantic.mypy"]
 module = "tests.*"
 disallow_untyped_defs = false
 disallow_incomplete_defs = false
+
+[[tool.mypy.overrides]]
+# scikit-learn ships no type information and has no maintained stubs. Only
+# app/ml/baseline.py imports it, and that module converts its results to plain types.
+module = ["sklearn", "sklearn.*"]
+ignore_missing_imports = true
 
 [tool.pydantic-mypy]
 init_forbid_extra = true

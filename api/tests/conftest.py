@@ -14,6 +14,9 @@ from psycopg.conninfo import make_conninfo
 from app.config import get_settings
 from app.migrate import MIGRATIONS_DIR, run_migrations
 
+# No nightly report job in tests: tests that need it drive the scheduler themselves.
+os.environ.setdefault("REPORTS_ENABLED", "false")
+
 if sys.platform == "win32":
     # psycopg's async mode cannot run on Windows' default ProactorEventLoop.
     # Production runs on Linux; this only matters when running tests on Windows.
