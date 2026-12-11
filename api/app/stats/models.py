@@ -17,6 +17,10 @@ class TicketStats(BaseModel):
     total: int
     by_status: dict[str, int]
     by_category: dict[str, int] = Field(description="'unclassified' when the agent set none.")
+    by_reply_status: dict[str, int] = Field(
+        description="Reply delivery: none, pending, sending, sent, failed (only statuses "
+        "that occur are listed)."
+    )
 
 
 class ApprovalStats(BaseModel):

@@ -1,7 +1,11 @@
-"""Ticket endpoints for the dashboard: list, detail and the approval decision.
+"""Ticket endpoints for the dashboard: list, detail, the approval decision and retrying
+a reply that could not be sent.
 
-There is deliberately no public endpoint that creates tickets: they arrive through the
-signed webhook (milestone 6), or the demo seed command.
+There is deliberately no unsigned endpoint that creates tickets: they arrive through the
+signed webhook `POST /webhooks/email` (app/intake/routes.py), or the demo seed command.
+Approved replies leave through the signed outbox (app/outbox/routes.py).
+
+These endpoints are unauthenticated for now; dashboard auth arrives in milestone 8.
 """
 
 import logging
@@ -16,6 +20,7 @@ from app.agent.graph import AgentNodeError, TicketAgent
 from app.agent.schemas import Category, HumanDecision
 from app.config import Settings
 from app.llm.embeddings import active_embedding_model
+from app.outbox import service as outbox
 from app.tickets import service
 from app.tickets.models import Ticket, TicketFilters, TicketPage, TicketStatus
 from app.tickets.repository import InvalidCursor
@@ -33,6 +38,9 @@ _UNAVAILABLE: Responses = {
 }
 _NOT_FOUND: Responses = {status.HTTP_404_NOT_FOUND: {"description": "No ticket with this id"}}
 _CONFLICT: Responses = {status.HTTP_409_CONFLICT: {"description": "Not awaiting approval"}}
+_RETRY_CONFLICT: Responses = {
+    status.HTTP_409_CONFLICT: {"description": "The reply is not failed or stuck"}
+}
 
 
 @router.get("", responses=_UNAVAILABLE)
@@ -96,6 +104,26 @@ async def decide(request: Request, ticket_id: UUID, decision: HumanDecision) -> 
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, detail="the decision could not be applied"
         ) from error
+    except (PoolTimeout, psycopg.Error) as error:
+        raise database_unavailable(error) from error
+
+
+@router.post("/{ticket_id}/reply/retry", responses=_NOT_FOUND | _RETRY_CONFLICT | _UNAVAILABLE)
+async def retry_reply(request: Request, ticket_id: UUID) -> Ticket:
+    """Queue a failed reply, or one stuck in 'sending' for 15 minutes, for sending again.
+
+    A reply stuck in 'sending' may already have reached the customer (the sender can
+    crash after sending and before reporting), so a retry can deliver it twice.
+    """
+    settings: Settings = request.app.state.settings
+    pool = pool_of(request)
+    try:
+        await outbox.retry_reply(pool, ticket_id)
+        return await service.get_ticket(pool, ticket_id, active_embedding_model(settings))
+    except (outbox.ReplyNotFound, service.TicketNotFound) as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="ticket not found") from error
+    except outbox.RetryNotAllowed as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=str(error)) from error
     except (PoolTimeout, psycopg.Error) as error:
         raise database_unavailable(error) from error
 

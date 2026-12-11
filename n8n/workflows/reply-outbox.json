@@ -1,0 +1,878 @@
+{
+  "id": "copilotReplyOutbox",
+  "name": "Support Copilot: reply outbox",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "50770bff-4cf4-5886-a054-19f6f86fefa3",
+      "name": "Every minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "7b502391-025e-5a2f-95cc-5ad3dac7e3cd",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f748fec2-edf9-5580-b4d5-65e10617b052",
+              "leftValue": "={{ String($env.COPILOT_REPLY_FROM ?? '').trim() !== '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "30a6df74-b9aa-537d-8092-3a7989ecde11",
+      "name": "Sender configured?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        100
+      ],
+      "notes": "Checked before claiming, so a missing setting never strands replies in sending.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "COPILOT_REPLY_FROM is not set on the n8n service: no replies were claimed."
+      },
+      "id": "d8d28421-b1b3-5fcb-adba-dcfe71e64c73",
+      "name": "Sender not configured",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        440,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "action": "generate",
+        "dataPropertyName": "claim_id",
+        "encodingType": "uuid"
+      },
+      "id": "3e30b284-6c16-528b-959f-77bde776e0d2",
+      "name": "New claim id",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        440,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "606808cb-1fd0-54f1-bd07-c96c3090cc61",
+              "name": "claim_id",
+              "value": "={{ $json.claim_id }}",
+              "type": "string"
+            },
+            {
+              "id": "d8e107eb-e76e-5059-a4c5-c86eb62a2caf",
+              "name": "path",
+              "value": "/outbox/claim",
+              "type": "string"
+            },
+            {
+              "id": "9a23f19d-957b-588d-91e0-0165c48e72b5",
+              "name": "body",
+              "value": "={{ JSON.stringify({ claim_id: $json.claim_id, limit: 10 }) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "41fd91f4-1aa2-500b-b869-4747386a7509",
+      "name": "Build claim request",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        660,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6ca25d94-2a5e-5c32-88dc-a2f665bd6f3f",
+              "name": "timestamp",
+              "value": "={{ Math.floor(Date.now() / 1000) }}",
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "549091af-e16a-51fc-b61d-041b6317f510",
+      "name": "Timestamp claim",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ 'v1:' + $json.timestamp + ':POST:' + $json.path + ':' + $json.body }}",
+        "dataPropertyName": "signature",
+        "encoding": "hex"
+      },
+      "id": "26fb24fe-e118-5467-832c-34dc2d7931ed",
+      "name": "Sign claim",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        60
+      ],
+      "credentials": {
+        "crypto": {
+          "id": null,
+          "name": "Copilot outbox signing"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.COPILOT_API_URL + $json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Copilot-Timestamp",
+              "value": "={{ String($json.timestamp) }}"
+            },
+            {
+              "name": "X-Copilot-Signature",
+              "value": "={{ 'v1=' + $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "195d043a-5c6a-55e0-a02f-e216b9800011",
+      "name": "POST /outbox/claim",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1320,
+        60
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "={{ 'Claiming replies failed (' + (Number($json.error?.httpCode ?? $json.error?.status ?? $json.error?.statusCode ?? 0) || 0 ? 'HTTP ' + (Number($json.error?.httpCode ?? $json.error?.status ?? $json.error?.statusCode ?? 0) || 0) : 'no response from the API') + '). Nothing was sent.' }}"
+      },
+      "id": "f6b06b3c-fcb1-509b-bc33-a71758613280",
+      "name": "Claim failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "076d07aa-3624-591c-8d0c-299263567371",
+              "leftValue": "={{ typeof $json.ticket_id === 'string' && typeof $json.to === 'string' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "de559505-b05e-543c-a309-662efde306b2",
+      "name": "Has a reply?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        40
+      ],
+      "notes": "An empty claim produces no reply items.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "c340aa09-42b9-5fe8-8be1-951b051b5f52",
+      "name": "Each reply",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1780,
+        40
+      ],
+      "notes": "One reply per round: send it, then sign and report its result on its own.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "resource": "email",
+        "operation": "send",
+        "fromEmail": "={{ $env.COPILOT_REPLY_FROM }}",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "2883fcfb-094c-5605-84d9-ca87eb096705",
+      "name": "Send reply",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        2000,
+        120
+      ],
+      "credentials": {
+        "smtp": {
+          "id": null,
+          "name": "Support mailbox (SMTP)"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "notes": "Never retried: a reply is sent at most once (docs/adr/0005).",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "70ef072a-2387-5c88-a0db-4d49ade8b780",
+              "name": "ticket_id",
+              "value": "={{ $('Each reply').item.json.ticket_id }}",
+              "type": "string"
+            },
+            {
+              "id": "2c879c4a-0d1d-5b23-b512-28cf7414c73b",
+              "name": "path",
+              "value": "={{ '/outbox/' + $('Each reply').item.json.ticket_id + '/result' }}",
+              "type": "string"
+            },
+            {
+              "id": "d511649c-481f-5f0f-a17e-c1b33eb4ba07",
+              "name": "body",
+              "value": "={{ JSON.stringify({ claim_id: $('Build claim request').first().json.claim_id, sent: true }) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "a2b4686b-aefc-58ef-ab80-ea5806e36d2d",
+      "name": "Report sent",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2220,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bcdfcd08-0c39-58bd-aa33-0d622de029ec",
+              "name": "ticket_id",
+              "value": "={{ $('Each reply').item.json.ticket_id }}",
+              "type": "string"
+            },
+            {
+              "id": "0edd9136-bcba-5dad-9f49-aa8e7b974066",
+              "name": "path",
+              "value": "={{ '/outbox/' + $('Each reply').item.json.ticket_id + '/result' }}",
+              "type": "string"
+            },
+            {
+              "id": "98032027-cd60-5d3c-808b-d15c57e47df0",
+              "name": "body",
+              "value": "={{ JSON.stringify({ claim_id: $('Build claim request').first().json.claim_id, sent: false, error: String($json.error?.message ?? $json.error ?? 'sending failed').replace(/\\s+/g, ' ').trim().slice(0, 200) || 'sending failed' }) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "0f84804d-53e6-52e8-97ec-329af4328b94",
+      "name": "Report failure",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2220,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2dc22cd3-e9fb-52b3-a8ee-d5ac9030f832",
+              "name": "timestamp",
+              "value": "={{ Math.floor(Date.now() / 1000) }}",
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "526147b0-4c02-5728-b569-3f16010573dc",
+      "name": "Timestamp result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2440,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ 'v1:' + $json.timestamp + ':POST:' + $json.path + ':' + $json.body }}",
+        "dataPropertyName": "signature",
+        "encoding": "hex"
+      },
+      "id": "e8885992-06c7-54b6-8982-aff20d406c74",
+      "name": "Sign result",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        2660,
+        120
+      ],
+      "credentials": {
+        "crypto": {
+          "id": null,
+          "name": "Copilot outbox signing"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.COPILOT_API_URL + $json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Copilot-Timestamp",
+              "value": "={{ String($json.timestamp) }}"
+            },
+            {
+              "name": "X-Copilot-Signature",
+              "value": "={{ 'v1=' + $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "139373b2-e942-5715-b420-9413c27e5b70",
+      "name": "POST result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2880,
+        120
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d8e7702b-73cb-5279-8b7b-c78fd4685de9",
+              "name": "ticket_id",
+              "value": "={{ $json.ticket_id }}",
+              "type": "string"
+            },
+            {
+              "id": "2f995797-7e44-58b1-84f6-c7e6260c8083",
+              "name": "reply_status",
+              "value": "={{ $json.reply_status }}",
+              "type": "string"
+            },
+            {
+              "id": "ea788cdc-2d91-5d16-b164-f19284f05f11",
+              "name": "recorded",
+              "value": "={{ true }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "1af4e8d8-bb8d-5d10-915e-aab90737c317",
+      "name": "Result recorded",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3100,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1742f519-0c72-506f-a63e-2e1d32df25ce",
+              "name": "ticket_id",
+              "value": "={{ $('Sign result').item.json.ticket_id }}",
+              "type": "string"
+            },
+            {
+              "id": "6fa4a72a-eb6f-5ff7-a440-905e4556b640",
+              "name": "status",
+              "value": "={{ Number($json.error?.httpCode ?? $json.error?.status ?? $json.error?.statusCode ?? 0) || 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "550255f2-caa8-5d41-a39b-129761cedee7",
+              "name": "recorded",
+              "value": "={{ false }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "ae121dcf-fbde-56d6-adb3-f7a9f583d652",
+      "name": "Result not recorded",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3100,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "701be2f4-d524-567e-bd0d-705b37e1966f",
+              "leftValue": "={{ $json.recorded }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5bc99f1e-143a-5760-8ac0-3382d1b64b6b",
+      "name": "All results recorded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2000,
+        -160
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "ccb15453-25b5-5a1d-9a13-41495c9a1833",
+      "name": "Finished",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2220,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "={{ 'Reporting the send result failed for ticket(s) ' + $input.all().map(item => item.json.ticket_id + ' (' + (item.json.status ? 'HTTP ' + item.json.status : 'no response') + ')').join(', ') + '. These replies stay in sending; see n8n/README.md before retrying them.' }}"
+      },
+      "id": "0232d158-b684-54ae-a029-f525fb704784",
+      "name": "Results not recorded",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        2220,
+        -80
+      ]
+    }
+  ],
+  "connections": {
+    "Every minute": {
+      "main": [
+        [
+          {
+            "node": "Sender configured?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Sender configured?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sender configured?": {
+      "main": [
+        [
+          {
+            "node": "New claim id",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sender not configured",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New claim id": {
+      "main": [
+        [
+          {
+            "node": "Build claim request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build claim request": {
+      "main": [
+        [
+          {
+            "node": "Timestamp claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Timestamp claim": {
+      "main": [
+        [
+          {
+            "node": "Sign claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign claim": {
+      "main": [
+        [
+          {
+            "node": "POST /outbox/claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /outbox/claim": {
+      "main": [
+        [
+          {
+            "node": "Has a reply?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Claim failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has a reply?": {
+      "main": [
+        [
+          {
+            "node": "Each reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Each reply": {
+      "main": [
+        [
+          {
+            "node": "All results recorded?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send reply": {
+      "main": [
+        [
+          {
+            "node": "Report sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Report failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report sent": {
+      "main": [
+        [
+          {
+            "node": "Timestamp result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report failure": {
+      "main": [
+        [
+          {
+            "node": "Timestamp result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Timestamp result": {
+      "main": [
+        [
+          {
+            "node": "Sign result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign result": {
+      "main": [
+        [
+          {
+            "node": "POST result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST result": {
+      "main": [
+        [
+          {
+            "node": "Result recorded",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Result not recorded",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Result recorded": {
+      "main": [
+        [
+          {
+            "node": "Each reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Result not recorded": {
+      "main": [
+        [
+          {
+            "node": "Each reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "All results recorded?": {
+      "main": [
+        [
+          {
+            "node": "Finished",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Results not recorded",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": false,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "tags": []
+}
