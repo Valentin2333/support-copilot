@@ -42,3 +42,45 @@ A: They answer different questions for different consumers. The orchestrator use
 
 **Q: How do you stop a pull request from bypassing a CI check that guards it?**
 A: Three things. First, run the check from the base branch, not from the PR, so the PR can't edit the rule that judges it. That's what the design gate job does. Second, make the check required in branch protection or a ruleset, so a failing or missing check blocks the merge button. Third, make the check fail closed: if it can't determine the answer, for example because it can't read the PR, it blocks instead of allowing. A local hook is only a convenience for fast feedback, never the security boundary.
+
+## Milestone 2: RAG
+
+### What was built
+
+Retrieval over the store's policies, the tool the agent will use to ground and cite its answers:
+
+- **Seed policies.** Nine markdown policies for a fictional store, Quillmoss Supply Co.: refunds, returns and exchanges, shipping, order changes, damaged items and warranty, discounts, payment, account and privacy, and a product FAQ. They include the safety rules the agent must respect later, such as "refunds and discounts are approved by a person" and "we never promise a refund before inspection".
+- **Chunking.** Each document is split on its headings into chunks of at most 800 characters. Every chunk keeps its heading path and gets a readable ID built from its heading, such as `refund-policy#how-you-get-your-money-back`.
+- **Embeddings.** `embed_texts()` calls a real embedding model through LiteLLM, or, in mock mode (the default), builds a deterministic vector from the words in the text, so tests and CI need no key.
+- **Storage and search.** A migration adds `policy_documents` and `policy_chunks` with a pgvector column. `search_policies()` embeds the question and returns the closest chunks by cosine distance, each with its chunk ID. `GET /policies/search?q=...&k=...` exposes it.
+- **Idempotent ingestion.** `python -m app.rag.ingest` runs on every container start. It only embeds chunks whose text changed and deletes chunks that no longer exist.
+
+### The key concepts, in plain words
+
+- **What an embedding is.** A list of numbers (here 1536 or 2048 of them) that places a piece of text as a point in space. A model is trained so that texts with similar meaning end up close together. "Can I get my money back?" and "how refunds are issued" land near each other even though they share few words. Search then becomes geometry: embed the question and find the nearest chunks.
+- **Cosine distance.** It measures the angle between two vectors and ignores their length. Two texts pointing in the same direction have distance 0; unrelated ones are near 1. pgvector's `<=>` operator computes it, and the API reports `1 - distance` as a score, where higher is better.
+- **Why chunk size matters.** The retriever returns whole chunks. If chunks are large, a hit drags in unrelated rules, the citation is vague and the prompt gets longer and more expensive. If they are tiny, a rule gets separated from its exceptions ("...unless the item arrived damaged"). Splitting on headings and keeping the heading path in each chunk gives small, precise chunks that still know what they are about.
+- **Idempotent ingestion.** Running the same job twice gives the same result as running it once. Each chunk stores a hash of the exact text that was embedded, so a re-run can see which chunks are unchanged and skip paying for them again.
+- **Mock embeddings are lexical, not semantic.** The mock only notices shared words. It is good enough to test the pipeline, not to judge retrieval quality.
+
+### Read these, in this order
+
+1. `api/app/rag/chunking.py`: how a markdown document becomes chunks with heading paths and stable IDs.
+2. `api/app/rag/ingest.py`: the idempotent load, with its content hashes, deletes and one transaction under a lock.
+3. `api/app/rag/search.py`: one SQL query that is the whole retriever, and the `PolicyHit` model the agent will receive.
+
+### What broke and how it was fixed
+
+Before writing the integration tests, I ranked a set of sample questions against the seed corpus with a throwaway script. "My package is delayed and still hasn't arrived" returned a refund-policy chunk first instead of the shipping policy. Printing the tokens showed why. The stemmer turns both "packaging" and "package" into `packag`, and the refund policy says "original packaging" twice. Meanwhile filler words from the question, like "still" and the fragment "hasn" from "hasn't", added noise, and with only 1024 dimensions unrelated words share a dimension more often. The fix: stopwords for common support-email filler ("want", "need", "still", contraction fragments), and 2048 dimensions to reduce collisions. The lesson goes beyond the fix: I tuned the mock until a test passed. That is exactly why passing mock-mode tests say nothing about retrieval quality, and why the eval suite has to use real embeddings.
+
+A smaller one: an `async` pytest fixture decorated with `@pytest.fixture` fails in pytest-asyncio's strict mode ("requested an async fixture ... with no plugin or hook that handled it"). Async fixtures need `@pytest_asyncio.fixture`.
+
+A tradeoff worth knowing: every section in today's policies is shorter than 800 characters, so 72 sections became 72 chunks, and the packing and overlap logic never runs on the real data. Unit tests cover it, and it will start to matter when longer documents arrive.
+
+### Interview practice
+
+**Q: Your corpus has about 100 chunks. Would you add an HNSW index?**
+A: No. An exact scan over 100 vectors takes well under a millisecond and always returns the true nearest neighbours. HNSW is approximate: it trades some recall for speed, and it adds build time, memory and tuning parameters. I would add it when the corpus reaches tens of thousands of chunks or when search shows up in the latency budget. Before and after, I would measure recall@k against exact search. With a filtered query I would also check that the index still returns k results, because the filter runs after the index scan.
+
+**Q: How do you keep citations trustworthy when the policy documents change?**
+A: Each chunk has a readable ID built from its heading (`refund-policy#how-you-get-your-money-back`), not from its position, so adding or moving a section does not renumber the others. Each chunk also stores a hash of the exact text that was embedded. Ingestion re-embeds only chunks whose hash changed and deletes chunks that disappeared, so the index never serves stale text. The text under a heading can still change while its ID stays the same, so when an answer is stored, I store the chunk's hash next to its ID: later, anyone can check whether the cited text is still the text the answer was based on.

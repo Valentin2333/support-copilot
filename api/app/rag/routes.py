@@ -1,0 +1,50 @@
+"""HTTP endpoint for policy search: `GET /policies/search?q=...&k=...`."""
+
+import logging
+from typing import Annotated
+
+import psycopg
+from fastapi import APIRouter, HTTPException, Query, Request, status
+from psycopg_pool import PoolTimeout
+from pydantic import BaseModel
+
+from app.config import Settings
+from app.llm.embeddings import EmbeddingError, active_embedding_model
+from app.rag.search import DEFAULT_K, MAX_K, MAX_QUERY_CHARS, PolicyHit, search_policies
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/policies", tags=["policies"])
+
+
+class PolicySearchResponse(BaseModel):
+    query: str
+    embedding_model: str
+    hits: list[PolicyHit]
+
+
+@router.get(
+    "/search",
+    responses={status.HTTP_503_SERVICE_UNAVAILABLE: {"description": "Search is unavailable"}},
+)
+async def search_policies_endpoint(
+    request: Request,
+    q: Annotated[str, Query(min_length=1, max_length=MAX_QUERY_CHARS, description="Question")],
+    k: Annotated[int, Query(ge=1, le=MAX_K, description="Number of hits")] = DEFAULT_K,
+) -> PolicySearchResponse:
+    """Find the policy chunks most relevant to a question. Each hit has a citable chunk_id."""
+    if not q.strip():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="q must not be blank"
+        )
+    settings: Settings = request.app.state.settings
+    try:
+        hits = await search_policies(request.app.state.pool, q, k, settings=settings)
+    except (PoolTimeout, psycopg.OperationalError, EmbeddingError) as error:
+        logger.warning("Policy search unavailable: %s", error)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="policy search is unavailable"
+        ) from error
+    return PolicySearchResponse(
+        query=q, embedding_model=active_embedding_model(settings), hits=hits
+    )

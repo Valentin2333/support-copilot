@@ -1,4 +1,4 @@
-"""FastAPI application: wiring, lifespan and health endpoints."""
+"""FastAPI application: wiring, lifespan, health endpoints and routers."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -9,6 +9,7 @@ from psycopg_pool import AsyncConnectionPool
 from app.config import Settings, get_settings
 from app.db import create_pool
 from app.health import LivenessResponse, ReadinessResponse, check_readiness
+from app.rag.routes import router as policies_router
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -27,6 +28,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await pool.close()
 
     app = FastAPI(title="Support Copilot API", version="0.1.0", lifespan=lifespan)
+    app.state.settings = settings
     app.add_api_route("/health", liveness, methods=["GET"], tags=["health"])
     app.add_api_route(
         "/health/ready",
@@ -35,6 +37,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tags=["health"],
         responses={status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ReadinessResponse}},
     )
+    app.include_router(policies_router)
     return app
 
 

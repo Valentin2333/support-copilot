@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://copilot:copilot@127.0.0.1:5433/copilot"
     llm_mock: bool = True
     openrouter_api_key: SecretStr | None = None
+    # LiteLLM model name, used only when llm_mock is false. Mock mode always uses
+    # app.llm.embeddings.MOCK_EMBEDDING_MODEL.
+    embedding_model: str = "openrouter/openai/text-embedding-3-small"
 
 
 @lru_cache
