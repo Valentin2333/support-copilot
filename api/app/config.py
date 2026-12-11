@@ -33,6 +33,24 @@ class Settings(BaseSettings):
     # whatever else the policy gate decides. Between 0 and 1.
     auto_approve_threshold: float = Field(default=0.85, ge=0.0, le=1.0)
 
+    # Resilience of real chat calls (app/llm/chat.py). One call, retries and fallback
+    # included, never takes longer than LLM_CALL_DEADLINE_S. Each attempt gets
+    # LLM_TIMEOUT_S; transient errors are retried LLM_MAX_RETRIES times with exponential
+    # backoff and full jitter (a random wait up to base * 2^n seconds, capped at the max).
+    llm_call_deadline_s: float = Field(default=90.0, gt=0, le=900)
+    llm_timeout_s: float = Field(default=45.0, gt=0, le=600)
+    llm_max_retries: int = Field(default=2, ge=0, le=5)
+    llm_backoff_base_s: float = Field(default=0.5, gt=0, le=60)
+    llm_backoff_max_s: float = Field(default=8.0, gt=0, le=300)
+    # Tried once after the main model's retries are exhausted. Unset: no fallback.
+    llm_fallback_model: str | None = None
+
+    # Optional Langfuse tracing of real LiteLLM calls (needs all three and the `langfuse`
+    # package). Off by default, never in mock mode or tests.
+    langfuse_public_key: SecretStr | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_host: str | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:

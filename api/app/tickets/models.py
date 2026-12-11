@@ -69,6 +69,28 @@ class ToolCall(BaseModel):
     result: str
 
 
+class LLMUsage(BaseModel):
+    """What the LLM calls for one ticket cost and took: every attempt, retries included."""
+
+    calls: int = Field(description="Chat and embedding attempts logged for this ticket.")
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    tokens_estimated: bool = Field(description="True if any count is a mock-mode estimate.")
+    cost_usd: float = Field(
+        description="Sum of the known costs. A lower bound when calls_without_cost > 0."
+    )
+    calls_without_cost: int = Field(
+        description="Calls with tokens but no known price (failed calls have neither)."
+    )
+    total_latency_ms: int = Field(description="Sum of all attempts' latencies.")
+    errors: int
+    timeouts: int
+    fallback_used: bool
+    is_mock: bool = Field(description="True if any call was answered by mock mode.")
+    models: list[str] = Field(description="Models requested, in alphabetical order.")
+
+
 class TicketSummary(BaseModel):
     """One row of the ticket list."""
 
@@ -87,6 +109,10 @@ class TicketSummary(BaseModel):
     approval_reasons: list[ApprovalReason]
     created_at: datetime
     updated_at: datetime
+    llm_cost_usd: float | None = Field(
+        default=None,
+        description="Known LLM cost of this ticket so far; null if no call had a known cost.",
+    )
 
 
 class Ticket(TicketSummary):
@@ -105,6 +131,9 @@ class Ticket(TicketSummary):
     decided_at: datetime | None
     decision_note: str | None
     error: str | None
+    llm_usage: LLMUsage | None = Field(
+        default=None, description="Filled in by the detail endpoint."
+    )
 
 
 class TicketPage(BaseModel):

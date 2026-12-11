@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from app.agent.factory import create_ticket_agent
 from app.config import Settings, get_settings
 from app.db import create_pool
+from app.llm.call_log import PostgresCallLog, llm_call_logging
 from app.orders.provider import SeedOrdersProvider
 from app.tickets.models import NewTicket, Ticket
 from app.tickets.service import create_ticket, process_ticket
@@ -137,10 +138,12 @@ async def seed_demo_tickets(settings: Settings) -> list[tuple[Ticket, bool]]:
         agent = create_ticket_agent(pool, settings, SeedOrdersProvider())
         now = datetime.now(UTC)
         results = []
-        for demo in DEMO_TICKETS:
-            created = await create_ticket(pool, new_ticket(demo, now))
-            ticket = await process_ticket(pool, agent, created.ticket.id)
-            results.append((ticket, created.created))
+        # The LLM calls are logged like the API's, so the dashboard shows usage and cost.
+        async with llm_call_logging(PostgresCallLog(pool), settings):
+            for demo in DEMO_TICKETS:
+                created = await create_ticket(pool, new_ticket(demo, now))
+                ticket = await process_ticket(pool, agent, created.ticket.id)
+                results.append((ticket, created.created))
         return results
     finally:
         await pool.close()

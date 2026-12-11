@@ -5,17 +5,31 @@ Mock mode (`LLM_MOCK=true`, the default) needs no key and no network. Its vector
 the same thing. "I want my money back" finds the refund policy because the policy says
 "money back"; it would not match "reimbursement" the way a real embedding model does.
 That is enough to test the retrieval pipeline end to end, not to judge retrieval quality.
+
+Every call (one per batch in real mode) is a row in the LLM call log with purpose
+`embed`. Embeddings are not retried and have no fallback model: a vector from another
+model lives in another space and cannot be compared with the stored ones.
 """
 
 import hashlib
 import math
 import re
+import time
 from collections import Counter
 from collections.abc import Sequence
 from itertools import batched, pairwise
 from typing import Any
+from uuid import uuid4
 
 from app.config import Settings, get_settings
+from app.llm.call_log import (
+    LLMCallRecord,
+    current_ticket_id,
+    elapsed_ms,
+    estimate_tokens,
+    litellm_metadata,
+    record_call,
+)
 
 MOCK_EMBEDDING_MODEL = "mock/lexical-hash-v1"
 MOCK_EMBEDDING_DIMENSIONS = 2048
@@ -56,7 +70,10 @@ async def embed_texts(texts: Sequence[str], settings: Settings | None = None) ->
     if not texts:
         return []
     if settings.llm_mock:
-        return [mock_embedding(text) for text in texts]
+        started = time.perf_counter()
+        vectors = [mock_embedding(text) for text in texts]
+        await record_call(mock_embedding_record(texts, started))
+        return vectors
     return await _embed_with_litellm(texts, settings)
 
 
@@ -117,6 +134,27 @@ def mock_embedding(text: str, dimensions: int = MOCK_EMBEDDING_DIMENSIONS) -> li
     return [value / norm for value in vector]
 
 
+def mock_embedding_record(texts: Sequence[str], started: float) -> LLMCallRecord:
+    """A log row for a mock embedding call: no cost, an estimated token count."""
+    tokens = estimate_tokens(texts)
+    return LLMCallRecord(
+        purpose="embed",
+        model_requested=MOCK_EMBEDDING_MODEL,
+        model_used=MOCK_EMBEDDING_MODEL,
+        provider="mock",
+        status="ok",
+        latency_ms=elapsed_ms(started, time.perf_counter()),
+        ticket_id=current_ticket_id(),
+        prompt_tokens=tokens,
+        completion_tokens=0,
+        total_tokens=tokens,
+        tokens_estimated=True,
+        cost_usd=0.0,
+        cost_source="mock",
+        is_mock=True,
+    )
+
+
 # --- Real mode ----------------------------------------------------------------------
 
 
@@ -137,6 +175,9 @@ async def _embed_with_litellm(texts: Sequence[str], settings: Settings) -> list[
                 input=list(batch),
                 api_key=settings.openrouter_api_key.get_secret_value(),
                 timeout=EMBEDDING_TIMEOUT_SECONDS,
+                metadata=litellm_metadata(
+                    call_id=uuid4(), purpose="embed", model_requested=settings.embedding_model
+                ),
             )
         except Exception as error:
             # Only the exception type: provider messages can echo request details.
