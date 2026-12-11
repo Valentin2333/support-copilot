@@ -32,4 +32,26 @@ The Claude Code docs do not say whether `skills:` accepts plugin-namespaced or u
 
 Each agent is started once with no tools allowed and asked to (1) name the skill in its context, (2) quote the skill's first substantive rule verbatim and (3) explain how it will apply the skill to Support Copilot. The quote is then checked against the installed SKILL.md. Without tools, the agent can only quote the skill if it was really preloaded.
 
-**Status: pending.** The agent files were created during a running Claude Code session, and that session did not register them (starting `ui-ux-architect` and `design-reviewer` failed with "agent type not found"). The runs will be repeated after a session restart and recorded here.
+**History.** The agent files were created during a running Claude Code session, and that session did not register them: starting `ui-ux-architect` and `design-reviewer` failed with "agent type not found". After a session restart all three agents were available. The runs below are from 2026-12-11, after the restart. Each agent made zero tool calls before answering.
+
+**Result: all three skills were preloaded.** Every quote was found verbatim in the installed SKILL.md with `grep`. Each agent also reported that only its own skill's full content was in its context; the other skills appeared only as one-line entries in the list of available skills.
+
+### ui-ux-architect: UI/UX Pro Max
+
+- **Skill in context:** `ui-ux-pro-max` ("UI/UX Pro Max - Design Intelligence"), loaded from `~/.claude/skills/ui-ux-pro-max`.
+- **First substantive rule, quoted:** "`color-contrast` - Minimum 4.5:1 ratio for normal text (large text 3:1); Material Design". This is the first bullet of "1. Accessibility (CRITICAL)" in the Quick Reference; verified at SKILL.md line 68.
+- **How it will be applied:** Start with the design-system search (`search.py "B2B SaaS support operations dashboard" --design-system -p "Support Copilot"`) with high density, low variance and low motion for a daily-use operations tool. Follow up with single-intent searches for color, typography, UX patterns (focus, validation, live status, confirming money-related actions, loading and empty states), charts (with table alternatives) and the Next.js stack. Check every text and UI color pair against 4.5:1 and 3:1. Order `docs/DESIGN.md` by the skill's rule priorities, leave out mobile-app-only rules, and record which search results were used and any conflicts with the other skills.
+
+### frontend-engineer: Frontend Design
+
+- **Skill in context:** `frontend-design:frontend-design` ("Frontend Design"), loaded from the `frontend-design` 1.1.1 plugin cache. This confirms that `skills:` accepts a plugin-namespaced name.
+- **First substantive rule, quoted:** "Approach this as the design lead at a design studio known for giving every client a distinct visual identity that is not mistaken for anyone else's." The first concrete rule that follows: "If the brief does not identify what the product or subject matter is, identify it yourself before designing, and confirm with the client." Both verified in SKILL.md.
+- **How it will be applied:** `docs/DESIGN.md` sets the direction, and the skill's own rule is that the brief's words win. Screen-level choices will come from what a support team actually does: triaging the inbox, checking a draft against the policy it cites, and approving money-related replies. The approval moment is where the skill's "spend your boldness in one place" applies. Avoid the template patterns the skill lists, make every border, badge and divider carry information, and follow its writing guidance (sentence case, action-named buttons, errors that say how to recover).
+- **Noted conflict:** parts of the skill target marketing pages (for example hero sections). For the dashboard these apply loosely, and conflicts with `docs/DESIGN.md` go to the orchestrator.
+
+### design-reviewer: Impeccable
+
+- **Skill in context:** `impeccable`, loaded from `~/.claude/skills/impeccable`: the full SKILL.md body (core principles, setup, modes, commands table, routing).
+- **First substantive rule, quoted:** "Finish the job. No hedging, no shortcuts: the deliverable is complete, except assets the user must provide." (first core principle). Most relevant to this product: "On Operate and Read, ambition shows as precision and restraint, and patterns the visitor already knows earn their place." Both verified in SKILL.md.
+- **How it will be applied:** Run the setup launcher (`scripts/impeccable context`) from the project root, falling back to reading the project context directly if it fails. Treat the dashboard as **Operate** mode. Use `critique` with `critique-rubric.md` on every screen, `audit` for accessibility (axe, contrast, keyboard and focus), performance and responsiveness, `adapt` and `harden` for the 375/768/1280/1440 px matrix and edge cases, and `polish` against `craft-floor.md` for the final pass. Judge the rendered app in Playwright, not the source.
+- **Not preloaded:** the playbooks under `reference/` are linked from SKILL.md but not part of its body, so the reviewer will read them during the review itself.
