@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: design-gate-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   gate-tests:
     name: Gate self-tests

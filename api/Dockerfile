@@ -3,7 +3,7 @@
 # ---- Build stage: resolve dependencies into a virtualenv with uv ------------
 FROM python:3.12-slim AS builder
 
-COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /bin/uv
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \

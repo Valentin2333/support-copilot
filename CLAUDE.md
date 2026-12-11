@@ -68,7 +68,7 @@ From the repository root:
 - A PR description covers what and why, how to test, sample output or screenshots, and known limits.
 - Before merging: CI is green, the reviewer agent has passed the diff, and the full test suite passes locally. Frontend PRs also need design approval (below).
 - Merge with `gh pr merge --squash --delete-branch` and a Conventional Commits message (`feat(rag): ...`) with a 3–8 line body.
-- Never bypass failing checks or merge gates. The GitHub ruleset "Protect main" enforces this: changes reach `main` only through a squash-merged PR, with the checks `API`, `Gate self-tests` and `Design review evidence` passing. Nobody can bypass it.
+- Never bypass failing checks or merge gates. The GitHub ruleset "Protect main" enforces this: changes reach `main` only through a squash-merged PR, with the checks `API`, `Gate self-tests` and `Design review evidence` passing (each must come from GitHub Actions). The ruleset has no bypass list.
 - The local merge hook inspects every Bash command for merge commands. Don't put merge command text inside other commands (for example a PR body); use `--body-file` instead.
 - After each merge, append the learning summary to `docs/LEARNING.md` (in the PR, before merging) and wait for the owner to say "continue" before starting the next milestone.
 

@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     )
 
     app_env: Literal["development", "test", "production"] = "development"
-    database_url: str = "postgresql://copilot:copilot@localhost:5433/copilot"
+    database_url: str = "postgresql://copilot:copilot@127.0.0.1:5433/copilot"
     llm_mock: bool = True
     openrouter_api_key: SecretStr | None = None
 

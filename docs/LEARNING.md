@@ -17,7 +17,7 @@ The empty shell every later feature plugs into:
 
 ### The key concepts, in plain words
 
-- **Liveness vs readiness.** Liveness answers "is the process alive?" and should never depend on other systems. If it did, a database outage would make your orchestrator restart healthy API containers in a loop. Readiness answers "can I serve traffic right now?", so a load balancer can route around an instance whose database is down. The app is built to start even when the database is down and to recover on its own when it comes back.
+- **Liveness vs readiness.** Liveness answers "is the process alive?" and should never depend on other systems. If it did, a database outage would make your orchestrator restart healthy API containers in a loop. Readiness answers "can I serve traffic right now?", so a load balancer can route around an instance whose database is down. The API process starts even when the database is down and its readiness recovers on its own when the database comes back. (The Docker container runs migrations first, so it waits and restarts until the database is reachable.)
 - **Migrations as an append-only log.** The database schema is changed only by numbered SQL files that run exactly once. Each file runs inside a transaction, so a broken migration leaves no half-applied changes. A Postgres advisory lock stops two containers that start at the same time from both migrating.
 - **Defence in depth for process rules.** "Don't merge an unreviewed UI" lives in three places: `CLAUDE.md` (instructions), a local hook (fast feedback for the agent), and CI (the real boundary, because anyone can skip a local hook). CI runs the base branch's copy of the gate, so a pull request cannot weaken the check that judges it.
 
@@ -32,6 +32,8 @@ The empty shell every later feature plugs into:
 The readiness check failed on Windows even though Postgres was up. The cause: psycopg's async mode cannot run on Windows' default event loop (Proactor), and uvicorn uses that loop on Windows. The fix is to run uvicorn with the selector event loop locally, and to set the same policy in the tests. Docker and Linux, where production runs, are unaffected.
 
 A second surprise: a different Postgres was already installed on the laptop, listening on the standard port 5432. The tests connected to it and failed with a password error. The project database now uses host port 5433.
+
+A third one came from a security fix. The reviewer asked for the database port to be bound to `127.0.0.1` only, so other machines on the network can't reach it. Right after that change, the readiness test started failing. On Windows, `localhost` resolves to the IPv6 address `::1` first. Nothing listened there any more, and the refused attempt used up most of the readiness check's 2-second budget before the client fell back to IPv4. The fix was to use `127.0.0.1` explicitly in the connection string. The lesson: a timeout-based health check will expose any slow step in the connection path, including DNS and IP-version fallbacks.
 
 ### Interview practice
 
