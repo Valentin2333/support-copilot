@@ -1,0 +1,617 @@
+{
+  "id": "copilotEmailIntake",
+  "name": "Support Copilot: email intake",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "mailbox": "INBOX",
+        "postProcessAction": "read",
+        "format": "resolved",
+        "dataPropertyAttachmentsPrefixName": "attachment_",
+        "options": {}
+      },
+      "id": "8ff484ee-7bff-59c0-bc77-d555e70635bb",
+      "name": "Email Trigger (IMAP)",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "imap": {
+          "id": null,
+          "name": "Support mailbox (IMAP)"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "b96062b8-2de4-5ec9-974a-7226ec88b9e5",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"messageId\": \"<n8n-sample-0001@mail.example.com>\",\n  \"from\": {\n    \"value\": [\n      {\n        \"address\": \"emma.janssens@example.com\",\n        \"name\": \"Emma Janssens\"\n      }\n    ],\n    \"text\": \"Emma Janssens <emma.janssens@example.com>\"\n  },\n  \"to\": {\n    \"value\": [\n      {\n        \"address\": \"support@store.example\",\n        \"name\": \"\"\n      }\n    ],\n    \"text\": \"support@store.example\"\n  },\n  \"subject\": \"Where is my order #1042?\",\n  \"date\": \"2026-12-11T09:30:00.000Z\",\n  \"text\": \"Hi,\\n\\nI ordered last week (order #1042) and it has not arrived yet. Can you tell me when it will be delivered?\\n\\nThanks,\\nEmma\",\n  \"html\": false\n}",
+        "options": {}
+      },
+      "id": "bb0507a7-73be-5fe2-bb8c-d61cda761cea",
+      "name": "Sample email",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        200
+      ],
+      "notes": "Shaped like the IMAP trigger's 'resolved' output, so the manual path tests everything after the mailbox.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cb9cb2ed-601d-59f2-8164-99bbffbe6d13",
+              "name": "header_message_id",
+              "value": "={{ (() => {\n  const id = String($json.messageId ?? '').trim().replace(/^</, '').replace(/>$/, '').trim();\n  return /^[\\x21-\\x7e]{1,255}$/.test(id) && !/[<>]/.test(id) ? id : '';\n})() }}",
+              "type": "string"
+            },
+            {
+              "id": "9932a406-73e8-5ef8-9a3e-777ee4907a10",
+              "name": "from_email",
+              "value": "={{ String($json.from?.value?.[0]?.address ?? '').trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "ced900a6-c352-574a-b473-4f733d7ec433",
+              "name": "from_name",
+              "value": "={{ Array.from(String($json.from?.value?.[0]?.name ?? '').replace(/[\\x00-\\x1f\\x7f]+/g, ' ').trim()).slice(0, 200).join('') }}",
+              "type": "string"
+            },
+            {
+              "id": "d0b80363-e0ab-5aea-9a61-d1a01ca990e6",
+              "name": "subject",
+              "value": "={{ Array.from(String($json.subject ?? '').replace(/[\\x00-\\x1f\\x7f]+/g, ' ').trim()).slice(0, 500).join('') }}",
+              "type": "string"
+            },
+            {
+              "id": "8acfd066-72e7-5ccf-93c6-e603d7034261",
+              "name": "text",
+              "value": "={{ (() => {\n  const plain = typeof $json.text === 'string' ? $json.text : '';\n  const html = typeof $json.html === 'string' ? $json.html : '';\n  const fromHtml = html\n    .replace(/<(script|style)[^>]*>[\\s\\S]*?<\\/\\1>/gi, ' ')\n    .replace(/<br\\s*\\/?>/gi, '\\n')\n    .replace(/<\\/(p|div|li|tr|h[1-6])>/gi, '\\n')\n    .replace(/<[^>]*>/g, '')\n    .replace(/&nbsp;/gi, ' ')\n    .replace(/&lt;/gi, '<')\n    .replace(/&gt;/gi, '>')\n    .replace(/&quot;/gi, '\"')\n    .replace(/&#39;/gi, \"'\")\n    .replace(/&amp;/gi, '&');\n  const text = (plain.trim() ? plain : fromHtml)\n    .replace(/\\r\\n?/g, '\\n')\n    .replace(/[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]/g, '')\n    .trim();\n  return Array.from(text || '(The email had no text.)').slice(0, 20000).join('');\n})() }}",
+              "type": "string"
+            },
+            {
+              "id": "c0776a56-384d-587f-8dae-8986f157c8dc",
+              "name": "received_at",
+              "value": "={{ (() => {\n  const date = new Date($json.date ?? '');\n  return $json.date && !isNaN(date) ? date.toISOString() : '';\n})() }}",
+              "type": "string"
+            },
+            {
+              "id": "a7bd4edd-6742-5290-b05f-ce4e44c2b3eb",
+              "name": "fallback_key",
+              "value": "={{ [$json.from?.value?.[0]?.address, $json.date, $json.subject].map(part => String(part ?? '')).join('\\n') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "f4cff700-bc12-5052-89a8-e9cf37d5b0ad",
+      "name": "Normalise email",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "action": "hash",
+        "type": "SHA256",
+        "value": "={{ $json.fallback_key }}",
+        "dataPropertyName": "fallback_hash",
+        "encoding": "hex"
+      },
+      "id": "79186632-a6f1-5c7c-958a-3ff800814077",
+      "name": "Hash fallback id",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        660,
+        100
+      ],
+      "notes": "Used as the message_id when the Message-ID header is missing or unusable.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c9af5887-c821-5831-8e34-d57984443acd",
+              "name": "message_id",
+              "value": "={{ $json.header_message_id || ('sha256.' + $json.fallback_hash + '@n8n.invalid') }}",
+              "type": "string"
+            },
+            {
+              "id": "dc7e6691-e1ef-5324-9452-987c3260c66b",
+              "name": "path",
+              "value": "/webhooks/email",
+              "type": "string"
+            },
+            {
+              "id": "41908ee5-1463-5e2e-8481-af643525d07a",
+              "name": "body",
+              "value": "={{ JSON.stringify({ message_id: $json.header_message_id || ('sha256.' + $json.fallback_hash + '@n8n.invalid'), from_email: $json.from_email, from_name: $json.from_name || null, subject: $json.subject, text: $json.text, received_at: $json.received_at || null, source: 'n8n' }) }}",
+              "type": "string"
+            },
+            {
+              "id": "e966a026-365f-56c2-ac79-4cfe10066e1f",
+              "name": "attempt",
+              "value": "={{ 1 }}",
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "7c3174e8-ed95-5f2a-adfa-f09f6b3fcaf5",
+      "name": "Build request body",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        100
+      ],
+      "notes": "The JSON is serialised once here; the same string is signed and sent.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b21e3792-b930-5392-a8c9-0b385464d503",
+              "name": "timestamp",
+              "value": "={{ Math.floor(Date.now() / 1000) }}",
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "c2f685d2-923a-5964-8d60-1ad3d56570aa",
+      "name": "Timestamp request",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1100,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ 'v1:' + $json.timestamp + ':POST:' + $json.path + ':' + $json.body }}",
+        "dataPropertyName": "signature",
+        "encoding": "hex"
+      },
+      "id": "7b65886f-7cfd-5be2-b607-f03c1c326ab9",
+      "name": "Sign intake request",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        100
+      ],
+      "credentials": {
+        "crypto": {
+          "id": null,
+          "name": "Copilot intake signing"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.COPILOT_API_URL + $json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Copilot-Timestamp",
+              "value": "={{ String($json.timestamp) }}"
+            },
+            {
+              "name": "X-Copilot-Signature",
+              "value": "={{ 'v1=' + $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "4d778e0d-a471-5390-bf9a-41bd31158514",
+      "name": "POST /webhooks/email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1540,
+        100
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ba22a173-43c4-5e01-a533-c2fc0c058f76",
+              "name": "ticket_id",
+              "value": "={{ $json.ticket_id }}",
+              "type": "string"
+            },
+            {
+              "id": "b24ce3ba-bce9-5aff-a497-41c9d9088801",
+              "name": "created",
+              "value": "={{ $json.created }}",
+              "type": "boolean"
+            },
+            {
+              "id": "00e28a6e-5b8f-5295-82f5-e07a31a9e813",
+              "name": "status",
+              "value": "={{ $json.status }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "102fd83e-5ba1-5d04-a164-5fe36c1818f8",
+      "name": "Ticket stored",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1780,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "3f72496d-a56f-5160-843f-b70e3211301a",
+              "name": "status",
+              "value": "={{ Number($json.error?.httpCode ?? $json.error?.status ?? $json.error?.statusCode ?? 0) || 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "3f6c115d-d3b7-569e-83e7-3f29b242fcad",
+              "name": "attempt",
+              "value": "={{ $('Sign intake request').item.json.attempt }}",
+              "type": "number"
+            },
+            {
+              "id": "edd0ae2e-967c-5b0c-801b-fd2c97839927",
+              "name": "message_id",
+              "value": "={{ $('Sign intake request').item.json.message_id }}",
+              "type": "string"
+            },
+            {
+              "id": "ee88778f-0648-58a7-bee8-b3e4e486eefa",
+              "name": "path",
+              "value": "={{ $('Sign intake request').item.json.path }}",
+              "type": "string"
+            },
+            {
+              "id": "2a9da35c-5391-56e2-8dc1-47d26c4f99da",
+              "name": "body",
+              "value": "={{ $('Sign intake request').item.json.body }}",
+              "type": "string"
+            },
+            {
+              "id": "50f686c1-c961-5a32-b2fd-e1993537f457",
+              "name": "retry",
+              "value": "={{ (() => { const status = Number($json.error?.httpCode ?? $json.error?.status ?? $json.error?.statusCode ?? 0) || 0; const attempt = $('Sign intake request').item.json.attempt; return (status === 0 || status === 429 || status >= 500) && attempt < 5; })() }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "b774c427-447a-53aa-995d-460287c241b7",
+      "name": "Inspect failure",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1780,
+        220
+      ],
+      "notes": "Network errors, 429 and 5xx are retried (5 attempts); 4xx are not.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b68f0b45-7e0e-57e7-98c8-49da1a08fca2",
+              "leftValue": "={{ $json.retry }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "20ebd1a6-4253-5e77-b16b-781ab1915278",
+      "name": "Retry?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2000,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "amount": "={{ Math.pow(2, $json.attempt) }}",
+        "unit": "seconds"
+      },
+      "id": "88433fc0-f556-5c9b-8f6e-712d2aeaea33",
+      "name": "Back off",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2220,
+        140
+      ],
+      "notes": "2, 4, 8, 16 s. Each attempt is signed again with a fresh timestamp.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "50c233bd-d2b4-569d-a88f-a1f608df1b21",
+              "name": "attempt",
+              "value": "={{ $json.attempt + 1 }}",
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "8668410b-2fc2-5dda-9f39-8a802e767182",
+      "name": "Next attempt",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2440,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "={{ 'Email intake failed after ' + $json.attempt + ' attempt(s): ' + ($json.status ? 'HTTP ' + $json.status : 'no response from the API') + ' (message_id ' + $json.message_id + '). The email was not stored; see n8n/README.md.' }}"
+      },
+      "id": "3d600d1c-ac7f-51f3-ba34-e85847c756f5",
+      "name": "Intake failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        2220,
+        320
+      ]
+    }
+  ],
+  "connections": {
+    "Email Trigger (IMAP)": {
+      "main": [
+        [
+          {
+            "node": "Normalise email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Sample email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sample email": {
+      "main": [
+        [
+          {
+            "node": "Normalise email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalise email": {
+      "main": [
+        [
+          {
+            "node": "Hash fallback id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hash fallback id": {
+      "main": [
+        [
+          {
+            "node": "Build request body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build request body": {
+      "main": [
+        [
+          {
+            "node": "Timestamp request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Timestamp request": {
+      "main": [
+        [
+          {
+            "node": "Sign intake request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign intake request": {
+      "main": [
+        [
+          {
+            "node": "POST /webhooks/email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /webhooks/email": {
+      "main": [
+        [
+          {
+            "node": "Ticket stored",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Inspect failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inspect failure": {
+      "main": [
+        [
+          {
+            "node": "Retry?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry?": {
+      "main": [
+        [
+          {
+            "node": "Back off",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Intake failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Back off": {
+      "main": [
+        [
+          {
+            "node": "Next attempt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Next attempt": {
+      "main": [
+        [
+          {
+            "node": "Timestamp request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "tags": []
+}
