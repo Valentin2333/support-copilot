@@ -21,6 +21,7 @@ from app.agent.checkpointer import postgres_checkpointer
 from app.agent.factory import create_ticket_agent
 from app.agent.graph import TicketAgent
 from app.agent.nodes import AgentDeps
+from app.agent.schemas import HumanDecision
 from app.config import Settings
 from app.db import create_pool
 from app.llm.embeddings import MOCK_EMBEDDING_MODEL, embed_texts
@@ -216,7 +217,56 @@ def test_approve_resumes_a_graph_paused_by_another_process(prepared_database: Se
     assert (body["decision_action"], body["decided_by"]) == ("approve", "staff")
     assert body["decision_note"] == "Photo checked."
     assert again.status_code == 409
-    assert again.json() == {"detail": "ticket is approved, not awaiting_approval"}
+    assert again.json() == {"detail": "ticket is approved, not awaiting approval"}
+
+
+@pytest.mark.asyncio
+async def test_two_decisions_at_once_exactly_one_wins(
+    pool: AsyncConnectionPool, prepared_database: Settings
+) -> None:
+    created = await service.create_ticket(pool, new_ticket(*REFUND))
+    agent = create_ticket_agent(pool, prepared_database, SeedOrdersProvider())
+    await service.process_ticket(pool, agent, created.ticket.id)
+
+    results = await asyncio.gather(
+        service.decide_ticket(pool, agent, created.ticket.id, HumanDecision(action="approve")),
+        service.decide_ticket(pool, agent, created.ticket.id, HumanDecision(action="reject")),
+        return_exceptions=True,
+    )
+
+    winners = [result for result in results if isinstance(result, Ticket)]
+    losers = [result for result in results if isinstance(result, BaseException)]
+    assert len(winners) == 1
+    assert len(losers) == 1
+    assert isinstance(losers[0], service.TicketNotAwaitingApproval)
+    stored = await service.get_ticket(pool, created.ticket.id, MOCK_EMBEDDING_MODEL)
+    assert stored.status == winners[0].status
+    assert stored.decision_action == winners[0].decision_action
+
+
+@pytest.mark.asyncio
+async def test_a_row_left_behind_by_its_graph_is_repaired_by_the_next_decision(
+    pool: AsyncConnectionPool, prepared_database: Settings
+) -> None:
+    """The graph checkpoint committed the decision but the ticket UPDATE did not (a crash
+    between the two). The next decision repairs the row from the graph and is refused."""
+    created = await service.create_ticket(pool, new_ticket(*REFUND))
+    agent = create_ticket_agent(pool, prepared_database, SeedOrdersProvider())
+    paused = await service.process_ticket(pool, agent, created.ticket.id)
+    await agent.resume(str(paused.id), HumanDecision(action="approve", note="first"))
+    stuck = await service.get_ticket(pool, paused.id, MOCK_EMBEDDING_MODEL)
+    assert stuck.status == "awaiting_approval"  # the row missed the decision
+
+    with pytest.raises(service.TicketNotAwaitingApproval) as refused:
+        await service.decide_ticket(pool, agent, paused.id, HumanDecision(action="reject"))
+
+    assert str(refused.value) == "ticket was already decided (approved)"
+    repaired = await service.get_ticket(pool, paused.id, MOCK_EMBEDDING_MODEL)
+    assert repaired.status == "approved"
+    assert repaired.final_reply == paused.draft_reply
+    assert (repaired.decision_action, repaired.decided_by) == ("approve", "staff")
+    assert repaired.decision_note == "first"
+    assert repaired.decided_at is not None
 
 
 def test_edit_and_reject_through_the_api(prepared_database: Settings) -> None:
@@ -248,6 +298,7 @@ def test_decision_errors(prepared_database: Settings) -> None:
         missing_detail = client.get(f"/tickets/{uuid4()}")
 
     assert not_waiting.status_code == 409
+    assert not_waiting.json() == {"detail": "ticket is auto_approved, not awaiting approval"}
     assert missing.status_code == 404
     assert missing_detail.status_code == 404
 

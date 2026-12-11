@@ -31,9 +31,15 @@ class TicketNotFound(LookupError):
 
 
 class TicketNotAwaitingApproval(RuntimeError):
-    def __init__(self, status: str) -> None:
-        super().__init__(f"ticket is {status}, not awaiting_approval")
+    """The ticket cannot take a decision: it is in another status, or was decided already."""
+
+    def __init__(self, status: str, message: str | None = None) -> None:
+        super().__init__(message or f"ticket is {status}, not awaiting approval")
         self.status = status
+
+
+class TicketStateError(RuntimeError):
+    """The ticket row and its agent run disagree in a way that cannot be repaired here."""
 
 
 async def create_ticket(pool: AsyncConnectionPool, new: NewTicket) -> CreateTicketResult:
@@ -64,7 +70,9 @@ async def process_ticket(pool: AsyncConnectionPool, agent: TicketAgent, ticket_i
     except AgentNodeError as error:
         return await _fail(pool, ticket_id, error.safe_message)
     except Exception as error:
-        logger.exception("Agent run for ticket %s failed outside a node", ticket_id)
+        logger.error(
+            "Agent run for ticket %s failed outside a node: %s", ticket_id, type(error).__name__
+        )
         return await _fail(pool, ticket_id, f"agent run failed ({type(error).__name__})")
 
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
@@ -84,6 +92,11 @@ async def decide_ticket(
     The ticket row stays locked from the status check until the result is saved, so
     two decisions sent at the same time cannot both apply: the second one sees the new
     status and gets TicketNotAwaitingApproval.
+
+    Resuming the graph commits its checkpoint before the row is saved. If saving the row
+    failed after that, the row still says 'awaiting_approval' while the graph is done.
+    The next decision repairs the row from the graph (the decision recorded there wins)
+    and is refused, so a ticket can never stay stuck or be decided twice.
     """
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn, conn.transaction():
         status = await repository.lock_status(conn, ticket_id)
@@ -92,23 +105,43 @@ async def decide_ticket(
         if status != "awaiting_approval":
             raise TicketNotAwaitingApproval(status)
         try:
-            outcome = await agent.resume(str(ticket_id), decision)
+            outcome = await agent.resume(str(ticket_id), decision, decided_by)
         except NotAwaitingApproval:
-            logger.error("Ticket %s is awaiting approval but its graph is not paused", ticket_id)
-            raise TicketNotAwaitingApproval(status) from None
-        await repository.update_ticket(
-            conn,
-            ticket_id,
-            {
-                "status": outcome.status,
-                "final_reply": outcome.state.get("final_reply"),
-                "decision_action": decision.action,
-                "decided_by": decided_by,
-                "decided_at": datetime.now(UTC),
-                "decision_note": decision.note,
-            },
-        )
-        return await _require_ticket(conn, ticket_id)
+            outcome = await _finished_outcome(agent, ticket_id)
+            await repository.update_ticket(conn, ticket_id, decision_columns(outcome))
+            logger.warning("Ticket %s: row repaired from its finished agent run", ticket_id)
+        else:
+            await repository.update_ticket(conn, ticket_id, decision_columns(outcome))
+            return await _require_ticket(conn, ticket_id)
+    # Only reached after a repair, once the repaired row is committed.
+    raise TicketNotAwaitingApproval(
+        outcome.status, f"ticket was already decided ({outcome.status})"
+    )
+
+
+async def _finished_outcome(agent: TicketAgent, ticket_id: UUID) -> AgentOutcome:
+    try:
+        outcome = await agent.outcome(str(ticket_id))
+    except RuntimeError as error:
+        raise TicketStateError(f"ticket {ticket_id} has no paused or finished run") from error
+    if outcome.status == "awaiting_approval" or outcome.state.get("human_decision") is None:
+        raise TicketStateError(f"ticket {ticket_id} has no recorded decision")
+    return outcome
+
+
+def decision_columns(outcome: AgentOutcome) -> dict[str, Any]:
+    """The ticket columns for a run finished by a staff decision, read from the graph."""
+    decision = outcome.state.get("human_decision")
+    if decision is None:
+        raise TicketStateError("the finished run has no human decision")
+    return {
+        "status": outcome.status,
+        "final_reply": outcome.state.get("final_reply"),
+        "decision_action": decision["action"],
+        "decided_by": decision["decided_by"],
+        "decided_at": datetime.fromisoformat(decision["decided_at"]),
+        "decision_note": decision["note"],
+    }
 
 
 async def get_ticket(pool: AsyncConnectionPool, ticket_id: UUID, embedding_model: str) -> Ticket:

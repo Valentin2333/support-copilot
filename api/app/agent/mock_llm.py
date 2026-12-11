@@ -152,11 +152,12 @@ def _body_and_summary(
         "business days. We can't confirm an outcome before that review."
     )
     if details_withheld:
+        # Neutral on purpose: never confirm to a stranger that an order exists.
         return (
-            f"Thanks for getting in touch. We found order #{order_number}, but it is not "
-            "linked to the email address you wrote from, so for your privacy we can't share "
-            "its details here. Please reply from the email address used at checkout.",
-            "Order belongs to a different email address; details withheld.",
+            "Thanks for getting in touch. For your privacy, we can only discuss an order "
+            "with the email address it was placed with. Please reply from that address and "
+            "include your order number.",
+            "Sender is not the order's customer; asked them to write from the checkout email.",
         )
     if order_number and order is None:
         return (

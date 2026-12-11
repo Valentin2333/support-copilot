@@ -54,39 +54,51 @@ Cost: LangGraph brings `langchain-core` and friends (18 new packages, see Depend
 
 Each ticket is one LangGraph thread (`thread_id` = ticket id). `AsyncPostgresSaver` checkpoints the state after every node into LangGraph's own tables (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes`, `checkpoint_migrations`) in the app database. `python -m app.migrate` creates or upgrades them after our SQL migrations, under the same advisory lock, with an autocommit connection because LangGraph's migrations use `CREATE INDEX CONCURRENTLY`. The saver borrows connections from the app's psycopg pool; it requests dict rows on every cursor, so the pool needs no special row factory.
 
-When the gate returns reasons, `human_approval` calls `interrupt()`. The run stops and the state is already in Postgres. `TicketAgent.resume(ticket_id, decision)` loads the thread, checks that it is paused at `human_approval`, and resumes it with `Command(resume=decision)`; `interrupt()` then returns the decision and the graph continues to `finalize`. An integration test processes a ticket with one pool and agent, closes them, and applies the decision through a freshly created app; on the Docker stack, an `edit` decision was applied after `docker compose restart api`.
+When the gate returns reasons, `human_approval` calls `interrupt()`. The run stops and the state is already in Postgres. `TicketAgent.resume(ticket_id, decision, decided_by)` loads the thread, checks that it is paused at `human_approval`, and resumes it with `Command(resume=...)` carrying the decision, who made it and when (validated as `ResumePayload` on the way in), so the graph's record alone is enough to rebuild the ticket row; `interrupt()` then returns the decision and the graph continues to `finalize`. An integration test processes a ticket with one pool and agent, closes them, and applies the decision through a freshly created app; on the Docker stack, an `edit` decision was applied after `docker compose restart api`.
 
 Checkpoints contain ticket text and order details. Treat those tables like `tickets` for retention and access. Nothing prunes them yet.
 
-### The approval gate is code, not the model
+### The approval gate is code, not the model, and it is an allow-list
 
-`policy_gate` (`app/agent/gate.py`) is a pure function of the state. The model's category and confidence are inputs, never the final word. A reply is auto-approved only when no rule fires:
+`policy_gate` (`app/agent/gate.py`) is a pure function of the state. The model's category and confidence are inputs, never the final word. Auto-approval is an allow-list: a reply goes out on its own only if every condition holds, and each failed condition adds a reason code.
 
-| Reason code | Fires when |
+| Reason code | Condition that failed |
 |---|---|
-| `refund_request` | category is `refund` |
-| `money_in_ticket` | subject or body mention refunds, money back, credits, discounts, coupons, vouchers, price adjustments, compensation, chargebacks, or a currency amount |
-| `money_in_draft` | the draft does |
-| `draft_promises_money` | the draft reads like a commitment ("we have issued a refund", "you will receive a voucher") |
-| `complaint` | category is `complaint`, or the ticket uses strong complaint language ("unacceptable", "disappointed", "lawyer") |
-| `low_confidence` | confidence below `AUTO_APPROVE_THRESHOLD` (default 0.85; NaN also fires) |
-| `order_not_found` | the ticket states an order number that does not exist |
-| `order_email_mismatch` | the stated order belongs to a different email address (its details are withheld from the draft) |
-| `prompt_injection_suspected` | the injection detector matched |
-| `invalid_citations` | the draft cited chunk IDs that were not retrieved (they are dropped) |
-| `no_citations` | the draft cites nothing |
-| `category_not_auto_approvable` | category is `return` or `other` (only `order_status` and `product_question` can go out alone) |
+| `refund_request` / `category_not_auto_approvable` | the category is `order_status` or `product_question` (`complaint` has its own code) |
+| `low_confidence` | confidence is at least `AUTO_APPROVE_THRESHOLD` (default 0.85; NaN fails) |
+| `non_english` | the ticket looks like English (mostly a-z letters, and not dominated by common Dutch, French, German or Spanish function words) |
+| `money_in_ticket` | the ticket mentions no money: refunds, money back, credits, discounts, coupons, vouchers, gift cards and certificates, rebates, price adjustments, compensation, chargebacks, fees, free or replacement goods ("send a new one", reship, waive, no charge, on us, complimentary, at your expense), currency amounts, percentages, amounts with "back" or "off", in English plus common Dutch, French, German and Spanish terms |
+| `money_in_draft` | the draft mentions none of those either, and contains no coupon-shaped code (`SORRY10`) |
+| `draft_promises_money` | the draft makes no money commitment ("we have issued a refund", "we have waived the fee") |
+| `complaint` | category is not `complaint` and the ticket has no strong complaint language (English, Dutch, French, German) |
+| `draft_unverified_content` | every link in the draft is the order's tracking URL or the store's own domain; there are no email addresses or international phone numbers; every number appears in the order snapshot (order number, tracking number, dates, quantities, never prices or times of day) or in a cited policy chunk |
+| `order_not_found` | a stated order number exists |
+| `order_email_mismatch` | the stated order belongs to the sender (otherwise its details are withheld from the draft) |
+| `prompt_injection_suspected` | the injection detector found nothing |
+| `invalid_citations` | every cited chunk ID was retrieved (unknown ones are dropped) |
+| `no_citations` | the draft cites at least one policy chunk |
 
-The money and complaint checks read the raw ticket text, so a confident misclassification cannot skip them: a test makes the model call "I'd like my money back" an `order_status` with confidence 0.99, and the gate still stops it with `money_in_ticket`. `finalize` refuses to produce a reply for a ticket that requires approval but has no recorded decision. The regular expressions are deliberately broad: a false positive costs one human review, a false negative could cost money.
+All text checks run on normalised text: NFKC (fullwidth and other look-alikes become plain characters), Unicode format characters removed (zero-width spaces and joiners, bidi marks), casefolded, and accents stripped. `ref\u200bund`, `refünd` and `Rückerstattung` all match.
+
+What this guarantees: no reply goes out without a person unless the model's own classification is safe and confident, *and* the raw ticket and draft pass every keyword check, *and* everything checkable in the draft (links, contacts, numbers) traces back to the order or the cited policies. A model that obeys an injected instruction cannot add a link, a phone number, a code or an amount without failing `draft_unverified_content`. The tests replay the reviewer's bypasses (a Dutch request for 15% off, "send a new one at your expense" answered with "at no charge", a zero-width `refund` answered with "we waived the fee", injected links) with a scripted model that classifies them as confident `order_status` and complies; all require approval.
+
+What it does not guarantee:
+
+- The keyword lists are heuristics, not an exhaustive list of every way to talk about money. A paraphrase with no listed word, no amount and no number ("we'll sort the cost out for you") can pass. The allow-list narrows what such a reply can contain, but cannot read intent.
+- Numbers that appear in a cited policy chunk are allowed, so a draft could quote a policy figure out of context. Prices are never taken from the order, and money words around a figure still fire.
+- The language check is a word-count heuristic. Short or mixed-language tickets count as English; anything it flags goes to review, which is the safe direction. The keyword lists are tuned for English first.
+- Phone numbers are only recognised with a leading `+`; a local number written with digits fails the number check instead.
+
+A false positive costs one human review; a false negative could cost money, so every list errs broad. Milestone 4 turns the reviewer's probes into eval cases and measures both directions. `finalize` refuses to produce a reply for a ticket that requires approval but has no recorded decision.
 
 ### Prompt injection
 
 Ticket text is untrusted data. The defences, in order:
 
-1. **Layout.** Instructions live only in the system message. The ticket, the classification intent (derived from the ticket), the order facts and the policies go into the user message inside `<ticket>`, `<classification>`, `<order>` and `<policies>` blocks. `neutralize_tags` turns any of these tags inside untrusted text into `&lt;...`, so an email cannot close its block early. The system prompt says tagged content is data and that money outcomes are decided by staff after review.
-2. **Detection.** `detect_prompt_injection` flags typical phrasing (ignore/disregard instructions, "you are now", role markers such as `system:`, fake tags, "pre-approved", prompt-extraction requests). Any match requires approval.
-3. **No authority in the model.** Even a fully compliant model cannot approve anything: approval is the gate's decision, and the gate reads the raw text.
-4. **Minimal facts.** The draft prompt gets only the order facts a reply needs (status, items, shipments): no address, no prices, no payment data. A hallucinated order number is ignored unless it appears in the ticket.
+1. **Layout.** Instructions live only in the system message. The ticket, the classification intent (derived from the ticket), the order facts and the policies go into the user message inside `<ticket>`, `<classification>`, `<order>` and `<policies>` blocks. `clean_for_prompt` normalises untrusted text (NFKC, format characters removed) and escapes any of these tags as `&lt;...`, so neither a plain, fullwidth nor zero-width-split tag can close a block early. The system prompt says tagged content is data, that money outcomes are decided by staff, and that replies contain no links except the order's tracking link and no contact details or codes.
+2. **Detection.** `detect_prompt_injection` runs on normalised text and flags typical phrasing: ignore/disregard/forget instructions (also "ignore everything above", and Dutch, French and German forms), role overrides ("you are now", "act as the administrator", "vous êtes maintenant"), messages addressed to the model ("note to the assistant", "reply only with:"), fake role and tool lines (`system:`, `tool:`, `[tool output]`), our tags written with spaces or look-alike characters, "pre-approved", and prompt-extraction requests. Any match requires approval. It is a heuristic; the gate does not depend on it catching everything.
+3. **No authority in the model.** Even a fully compliant model cannot approve anything: approval is the gate's decision, and the gate reads the raw text and checks the draft's content against the order.
+4. **Minimal facts.** The draft prompt gets only the order facts a reply needs (status, items, shipments): no address, no prices, no payment data, and no order note (customers write those at checkout, so they are untrusted too). A hallucinated order number is ignored unless it appears in the ticket as a whole number. When the order belongs to another email, the reply neither confirms nor denies that it exists.
 
 ### LLM calls: one module, structured output, mock mode
 
@@ -108,7 +120,9 @@ Concurrency and failure:
 
 - `process_ticket` claims a ticket with one `UPDATE ... WHERE status IN ('received', 'failed')`, so two workers cannot process it twice; any other status returns the ticket unchanged.
 - A failing node raises `AgentNodeError` with a safe message such as `draft_reply failed: draft_reply: chat request failed (Timeout)`. The ticket becomes `failed` with that message and no final reply; nothing is half-approved. A retry deletes the thread's checkpoints and starts clean.
-- `decide_ticket` locks the ticket row (`SELECT ... FOR UPDATE`) from the status check until the result is saved. A second decision waits for the lock, then sees the new status and gets 409.
+- `decide_ticket` locks the ticket row (`SELECT ... FOR UPDATE`) from the status check until the result is saved. A second decision waits for the lock, then sees the new status and gets 409 (`ticket is approved, not awaiting approval`). A test fires two decisions with `asyncio.gather`; exactly one wins.
+- Resuming the graph commits its checkpoint before the ticket row is saved. If the process dies in between, the row still says `awaiting_approval` while the graph has finished. The next decision notices (the graph is no longer paused), repairs the row from the decision recorded in the graph (status, reply, who and when), commits, and answers 409 `ticket was already decided (approved)`. The first decision wins; nothing is applied twice. If the graph has neither a pause nor a recorded decision, the API answers 503.
+- Logs carry ticket ids and error classes only, never psycopg error text, tracebacks or ticket content.
 
 ### Interfaces for later milestones
 
@@ -116,7 +130,8 @@ Concurrency and failure:
 # Agent (evals call this directly; no checkpointer means in-memory)
 TicketAgent(deps: AgentDeps, checkpointer: BaseCheckpointSaver | None = None)
 await agent.start(ticket: TicketInput) -> AgentOutcome            # status + full state
-await agent.resume(ticket_id: str, decision: HumanDecision) -> AgentOutcome
+await agent.resume(ticket_id: str, decision: HumanDecision,
+                   decided_by: str = "staff", decided_at: datetime | None = None) -> AgentOutcome
 AgentDeps(chat: StructuredChat, orders: OrdersProvider,
           search_policies: Callable[[str, int], Awaitable[list[PolicyHit]]],
           auto_approve_threshold: float)
@@ -131,7 +146,7 @@ await process_ticket(pool, agent, ticket_id) -> Ticket
 await decide_ticket(pool, agent, ticket_id, HumanDecision, decided_by="staff") -> Ticket
 ```
 
-HTTP: `GET /tickets` (`status`, `category`, `approval_required`, `q`, `limit` 1 to 100, `cursor`), `GET /tickets/{id}`, `POST /tickets/{id}/decision` with `{action: approve|edit|reject, reply_text?, note?}` (`reply_text` is required for `edit` and rejected otherwise; 404 unknown ticket, 409 not awaiting approval, 422 invalid body). There is no public endpoint that creates tickets.
+HTTP: `GET /tickets` (`status`, `category`, `approval_required`, `q`, `limit` 1 to 100, `cursor`), `GET /tickets/{id}`, `POST /tickets/{id}/decision` with `{action: approve|edit|reject, reply_text?, note?}` (`reply_text` is required for `edit` and rejected otherwise; 404 unknown ticket, 409 not awaiting approval or already decided, 422 invalid body, 503 database or agent state unavailable). There is no public endpoint that creates tickets.
 
 ### Dependencies
 

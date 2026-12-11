@@ -6,6 +6,7 @@ interrupt and finalize.
 """
 
 import logging
+import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -20,9 +21,9 @@ from app.agent.safety import detect_prompt_injection
 from app.agent.schemas import (
     ORDER_CATEGORIES,
     DraftReply,
-    HumanDecision,
     HumanDecisionRecord,
     PolicyHitRecord,
+    ResumePayload,
     TicketClassification,
     TicketInput,
     ToolCallRecord,
@@ -157,9 +158,9 @@ class AgentNodes:
         valid, invalid = split_citations(draft.cited_chunk_ids, hits)
         if invalid:
             logger.warning(
-                "Ticket %s: dropped citations of chunks that were not retrieved: %s",
+                "Ticket %s: dropped %d citation(s) of chunks that were not retrieved",
                 ticket["ticket_id"],
-                invalid,
+                len(invalid),
             )
         return AgentState(
             draft_reply=draft.reply,
@@ -169,6 +170,7 @@ class AgentNodes:
         )
 
     async def policy_gate(self, state: AgentState) -> AgentState:
+        withheld = state["order_email_mismatch"]
         reasons = approval_reasons(
             GateInput(
                 category=state["category"],
@@ -177,10 +179,13 @@ class AgentNodes:
                 ticket_text=ticket_text(state["ticket"]),
                 draft_reply=state["draft_reply"],
                 order_lookup=state["order_lookup"],
-                order_email_mismatch=state["order_email_mismatch"],
+                order_email_mismatch=withheld,
+                # A withheld order is no source of verified facts for the draft.
+                order=None if withheld else state["order"],
+                order_number=None if withheld else state.get("order_number"),
+                cited_texts=[citation["content"] for citation in state["citations"]],
                 injection_signals=state["injection_signals"],
                 invalid_citations=state["invalid_citations"],
-                citation_count=len(state["citations"]),
             )
         )
         return AgentState(approval_required=bool(reasons), approval_reasons=reasons)
@@ -195,10 +200,15 @@ class AgentNodes:
                 "draft_reply": state["draft_reply"],
             }
         )
-        decision = HumanDecision.model_validate(answer)
+        payload = ResumePayload.model_validate(answer)
+        decision = payload.decision
         return AgentState(
             human_decision=HumanDecisionRecord(
-                action=decision.action, reply_text=decision.reply_text, note=decision.note
+                action=decision.action,
+                reply_text=decision.reply_text,
+                note=decision.note,
+                decided_by=payload.decided_by,
+                decided_at=payload.decided_at.isoformat(),
             )
         )
 
@@ -244,7 +254,7 @@ def stated_order_number(model_answer: str | None, ticket: TicketInput) -> str | 
     hallucinated number can never trigger a lookup. Otherwise a regex looks for one.
     """
     number = normalize_order_number(model_answer) if model_answer else None
-    if number and number in ticket_text(ticket):
+    if number and re.search(rf"(?<!\d){number}(?!\d)", ticket_text(ticket)):
         return number
     return extract_order_number(ticket_text(ticket))
 
@@ -276,8 +286,8 @@ def hit_record(hit: PolicyHit) -> PolicyHitRecord:
 def no_order_note(state: AgentState) -> str:
     if state["order_email_mismatch"]:
         return (
-            "An order with this number exists but belongs to a different email address than "
-            "the sender. Its details are withheld: do not share or guess any."
+            "Order details cannot be shared with this sender. Do not say whether the order "
+            "exists. Ask them to write from the email address used at checkout."
         )
     if state["order_lookup"] == "not_found":
         return f"No order with the number {state.get('order_number')} exists."

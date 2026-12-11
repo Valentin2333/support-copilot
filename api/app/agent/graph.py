@@ -14,6 +14,7 @@ checkpointer the paused state survives restarts: `resume` can run in another pro
 import logging
 from collections.abc import Awaitable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Literal, Protocol, cast
 
 import psycopg
@@ -26,7 +27,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 
 from app.agent.nodes import AgentDeps, AgentNodes, route_after_classify, route_after_gate
-from app.agent.schemas import HumanDecision, TicketInput
+from app.agent.schemas import HumanDecision, ResumePayload, TicketInput
 from app.agent.state import AgentState, initial_state
 from app.llm.chat import LLMError
 from app.llm.embeddings import EmbeddingError
@@ -94,7 +95,14 @@ def guarded(name: str, node: Node) -> Node:
         except GraphBubbleUp:
             raise  # interrupt() works by raising this; it is control flow, not a failure
         except Exception as error:
-            logger.exception("Agent node %s failed", name)
+            # Only the ticket id and error class: messages and tracebacks can carry
+            # ticket text (e.g. Pydantic validation errors echo their input).
+            logger.warning(
+                "Agent node %s failed for ticket %s: %s",
+                name,
+                state["ticket"]["ticket_id"],
+                type(error).__name__,
+            )
             raise AgentNodeError(name, safe_error_message(error)) from error
 
     return run
@@ -128,13 +136,22 @@ class TicketAgent:
         await self.graph.ainvoke(initial_state(ticket), config)
         return await self.outcome(thread_id)
 
-    async def resume(self, ticket_id: str, decision: HumanDecision) -> AgentOutcome:
+    async def resume(
+        self,
+        ticket_id: str,
+        decision: HumanDecision,
+        decided_by: str = "staff",
+        decided_at: datetime | None = None,
+    ) -> AgentOutcome:
         """Continue a paused run with the staff decision and finish it."""
         config = thread_config(ticket_id)
         snapshot = await self.graph.aget_state(config)
         if "human_approval" not in snapshot.next:
             raise NotAwaitingApproval(f"ticket {ticket_id} is not waiting for approval")
-        await self.graph.ainvoke(Command(resume=decision.model_dump()), config)
+        payload = ResumePayload(
+            decision=decision, decided_by=decided_by, decided_at=decided_at or datetime.now(UTC)
+        )
+        await self.graph.ainvoke(Command(resume=payload.model_dump(mode="json")), config)
         return await self.outcome(ticket_id)
 
     async def outcome(self, ticket_id: str) -> AgentOutcome:

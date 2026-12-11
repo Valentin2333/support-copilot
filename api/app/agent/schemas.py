@@ -4,6 +4,7 @@ State records are TypedDicts of plain JSON values (no Pydantic objects), so the
 checkpointer can store them and the ticket repository can write them to jsonb as is.
 """
 
+from datetime import datetime
 from typing import Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -35,6 +36,8 @@ ApprovalReason = Literal[
     "invalid_citations",  # the draft cited chunk IDs that were not retrieved
     "no_citations",  # the draft is not grounded in any policy chunk
     "category_not_auto_approvable",  # return or other
+    "non_english",  # the ticket does not look like English; the text checks are tuned for it
+    "draft_unverified_content",  # a link, contact detail or number not from order or policies
 ]
 
 OrderLookup = Literal["not_needed", "found", "not_found", "found_by_email", "none_for_email"]
@@ -98,6 +101,20 @@ class HumanDecision(BaseModel):
         return self
 
 
+class ResumePayload(BaseModel):
+    """What `TicketAgent.resume` hands to the paused graph: the decision and who made it.
+
+    Kept in the checkpoint, so the ticket row can be rebuilt from the graph if saving
+    the row ever fails after the graph finished.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    decision: HumanDecision
+    decided_by: str = Field(min_length=1, max_length=200)
+    decided_at: datetime
+
+
 # --- State records ------------------------------------------------------------------
 
 
@@ -130,3 +147,5 @@ class HumanDecisionRecord(TypedDict):
     action: DecisionAction
     reply_text: str | None
     note: str | None
+    decided_by: str
+    decided_at: str  # ISO 8601

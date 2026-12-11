@@ -90,11 +90,9 @@ async def decide(request: Request, ticket_id: UUID, decision: HumanDecision) -> 
     except service.TicketNotFound as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="ticket not found") from error
     except service.TicketNotAwaitingApproval as error:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, detail=f"ticket is {error.status}, not awaiting_approval"
-        ) from error
-    except AgentNodeError as error:
-        logger.warning("Decision on ticket %s failed: %s", ticket_id, error.safe_message)
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=str(error)) from error
+    except (AgentNodeError, service.TicketStateError) as error:
+        logger.warning("Decision on ticket %s failed: %s", ticket_id, type(error).__name__)
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, detail="the decision could not be applied"
         ) from error
@@ -108,7 +106,8 @@ def pool_of(request: Request) -> AsyncConnectionPool:
 
 
 def database_unavailable(error: Exception) -> HTTPException:
-    logger.warning("Ticket request failed on the database: %r", error)
+    # The error class only: psycopg messages can include query parameters (ticket data).
+    logger.warning("Ticket request failed on the database: %s", type(error).__name__)
     return HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         detail="tickets are unavailable: database error",

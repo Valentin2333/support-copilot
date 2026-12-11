@@ -1,8 +1,9 @@
 """Turn an order into the few facts a reply needs.
 
 The draft prompt gets these facts, not the whole order: no address, no prices, no
-payment details. Less personal data in the prompt, and fewer amounts for a model to
-repeat in a reply.
+payment details, and no order note (Shopify notes can be written by the customer at
+checkout, so they are untrusted text). Less personal data in the prompt, fewer amounts
+for a model to repeat, and no second channel for injected instructions.
 """
 
 from datetime import date
@@ -28,7 +29,6 @@ def order_facts(order: Order) -> dict[str, Any]:
             for item in order.line_items
         ],
         "shipments": [shipment_facts(fulfillment) for fulfillment in order.fulfillments],
-        "note": order.note,
     }
 
 

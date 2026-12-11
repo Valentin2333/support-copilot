@@ -54,7 +54,8 @@ async def search_policies_endpoint(
 
 
 def search_unavailable(reason: str, error: Exception) -> HTTPException:
-    logger.warning("Policy search unavailable (%s): %r", reason, error)
+    # The error class only: messages can include the customer's query text.
+    logger.warning("Policy search unavailable (%s): %s", reason, type(error).__name__)
     return HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         detail=f"policy search is unavailable: {reason}",
