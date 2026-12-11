@@ -87,6 +87,8 @@ For `order_status` and `product_question`, every sentence and clause of the subj
 
 Anything else raises `unrecognized_request`. Context sentences ("It's a birthday present for my sister") are unrecognised too, so auto-approval is now rare; `docs/evals/mock-report.md` has the current rates (in mock mode the keyword classifier's low confidence holds back most of the `auto` cases as well, so a real model will move them). That is the intended trade: a wrongly held ticket costs one human review; a wrongly auto-answered one ignores a customer's request. A customer who controls both display name and address can still make a name line carry words; the worst outcome is the same status reply, never money.
 
+Known gaps from the final milestone 4 review: order-change requests phrased without "you" can still be recognised ("Is it possible to have two throws in the order?", "Should the order be two throws?"), as can a confirm-question that smuggles a change ("Can you confirm the order is five mugs now?"). The worst outcome is again a status reply that ignores the change, never money. They are recorded here instead of being chased one phrasing at a time; a real-model eval run will show whether they matter in practice.
+
 ### The approval gate: defence in depth and reasons for the reviewer
 
 `policy_gate` (`app/agent/gate.py`) is a pure function of the state. A ticket is auto-approved only if a composed reply exists *and* no rule fires. The rules read the raw ticket and the model's draft: a draft or ticket that trips one suggests the request is about more than the composed reply answers (a refund, a replacement), so a person looks, and the dashboard shows why.
