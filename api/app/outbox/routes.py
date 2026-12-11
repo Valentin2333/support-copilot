@@ -1,5 +1,7 @@
 """Signed outbox endpoints for the sender (n8n): claim approved replies, report results.
 
+Signed with OUTBOX_SECRET, which only n8n holds (the webhook secret does not open them).
+
 n8n sends the email; the API decides what is sent and to whom. See the module docstring
 of app/outbox/service.py for the at-most-once rule, and docs/runbooks/intake.md.
 """
@@ -30,7 +32,7 @@ _RESULT_ERRORS: dict[int | str, dict[str, Any]] = {
 
 @router.post("/claim", responses=SIGNED_RESPONSES, openapi_extra=signed_endpoint_docs(ClaimRequest))
 async def claim(
-    request: Request, body: Annotated[ClaimRequest, Depends(signed_json(ClaimRequest))]
+    request: Request, body: Annotated[ClaimRequest, Depends(signed_json(ClaimRequest, "outbox"))]
 ) -> list[OutboxReply]:
     """Claim up to `limit` approved replies to send. Repeating a claim_id returns the
     replies of that claim still waiting for a result, and claims nothing new."""
@@ -48,7 +50,7 @@ async def claim(
 async def report_result(
     request: Request,
     ticket_id: UUID,
-    body: Annotated[ResultReport, Depends(signed_json(ResultReport))],
+    body: Annotated[ResultReport, Depends(signed_json(ResultReport, "outbox"))],
 ) -> ReplyDelivery:
     """Record whether a claimed reply was sent. Repeating the same result is a no-op."""
     try:

@@ -7,6 +7,7 @@ without its lifespan: no pool, no agent.
 import hashlib
 import hmac
 import json
+import logging
 import time
 from typing import Any
 
@@ -19,6 +20,8 @@ from app.intake.signing import (
     SIGNATURE_HEADER,
     TIMESTAMP_HEADER,
     InvalidSignature,
+    RejectionLog,
+    SigningKey,
     sign,
     signed_headers,
     signing_secret,
@@ -26,7 +29,14 @@ from app.intake.signing import (
     verify_signature,
 )
 from app.main import create_app
-from tests.signed import TEST_KEY, TEST_KEY_BYTES, TEST_WEBHOOK_SECRET, signed_post
+from tests.signed import (
+    TEST_KEY,
+    TEST_KEY_BYTES,
+    TEST_OUTBOX_KEY_BYTES,
+    TEST_OUTBOX_SECRET,
+    TEST_WEBHOOK_SECRET,
+    signed_post,
+)
 
 UNREACHABLE_DATABASE_URL = "postgresql://nobody:nothing@127.0.0.1:1/nowhere"
 NOW = 1_765_450_800
@@ -111,22 +121,53 @@ def test_malformed_signature_headers_are_rejected(transform: Any) -> None:
         verify(signature_header=transform(good))
 
 
-def test_the_secret_must_be_set_and_long_enough() -> None:
-    assert signing_secret(Settings(webhook_secret=None)) is None
-    assert signing_secret(Settings(webhook_secret=SecretStr("x" * 31))) is None
-    assert signing_secret(Settings(webhook_secret=SecretStr("x" * 32))) == b"x" * 32
-    assert signing_secret(Settings(webhook_secret=TEST_WEBHOOK_SECRET)) == TEST_KEY.encode()
+@pytest.mark.parametrize("key", ["webhook", "outbox"])
+def test_the_secret_must_be_set_and_long_enough(key: SigningKey) -> None:
+    def with_secrets(value: SecretStr | None) -> Settings:
+        return Settings(webhook_secret=value, outbox_secret=value)
+
+    assert signing_secret(with_secrets(None), key) is None
+    assert signing_secret(with_secrets(SecretStr("x" * 31)), key) is None
+    assert signing_secret(with_secrets(SecretStr("x" * 32)), key) == b"x" * 32
+
+
+def test_each_endpoint_group_has_its_own_secret() -> None:
+    both = Settings(webhook_secret=TEST_WEBHOOK_SECRET, outbox_secret=TEST_OUTBOX_SECRET)
+
+    assert signing_secret(both, "webhook") == TEST_KEY.encode()
+    assert signing_secret(both, "outbox") == TEST_OUTBOX_KEY_BYTES
+
+
+def test_rejections_are_logged_at_most_once_per_interval(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log = RejectionLog(interval_seconds=3600)
+
+    with caplog.at_level(logging.WARNING, logger="app.intake.signing"):
+        for _ in range(50):
+            log.record("/webhooks/email")
+
+    assert len(caplog.records) == 1
+    log.interval_seconds = 0
+    with caplog.at_level(logging.WARNING, logger="app.intake.signing"):
+        log.record("/webhooks/email")
+    assert "49 more rejected" in caplog.records[-1].getMessage()
 
 
 # --- The dependency on the real routes ---------------------------------------------
 
 
-def make_client(secret: SecretStr | None = TEST_WEBHOOK_SECRET, **settings: Any) -> TestClient:
+def make_client(
+    secret: SecretStr | None = TEST_WEBHOOK_SECRET,
+    outbox_secret: SecretStr | None = TEST_OUTBOX_SECRET,
+    **settings: Any,
+) -> TestClient:
     app = create_app(
         Settings(
             database_url=UNREACHABLE_DATABASE_URL,
             llm_mock=True,
             webhook_secret=secret,
+            outbox_secret=outbox_secret,
             **settings,
         )
     )
@@ -145,21 +186,67 @@ SIGNED_PATHS = [
     "/outbox/claim",
     "/outbox/8c0f6f4e-4f7a-4d36-9f55-2f0a5f0f9b0e/result",
 ]
+OUTBOX_PATHS = SIGNED_PATHS[1:]
 
 
-@pytest.mark.parametrize("path", SIGNED_PATHS)
 @pytest.mark.parametrize("secret", [None, SecretStr("too-short-secret")], ids=["unset", "short"])
-def test_without_a_usable_secret_every_signed_endpoint_answers_503(
-    path: str, secret: SecretStr | None
+def test_without_a_usable_webhook_secret_the_webhook_answers_503(
+    secret: SecretStr | None,
 ) -> None:
-    client = make_client(secret)
+    client = make_client(secret=secret)
 
     # Even a request signed with that short secret is refused: fail closed.
     key = secret.get_secret_value().encode() if secret else TEST_KEY_BYTES
-    response = signed_post(client, path, {}, key=key)
+    response = signed_post(client, "/webhooks/email", {}, key=key)
+    outbox_still_works = signed_post(client, "/outbox/claim", {})
 
     assert response.status_code == 503
     assert response.json() == {"detail": "webhook signing is not configured"}
+    assert outbox_still_works.status_code == 422  # signed fine; the payload is empty
+
+
+@pytest.mark.parametrize("path", OUTBOX_PATHS)
+@pytest.mark.parametrize("secret", [None, SecretStr("too-short-secret")], ids=["unset", "short"])
+def test_without_a_usable_outbox_secret_the_outbox_answers_503(
+    path: str, secret: SecretStr | None
+) -> None:
+    client = make_client(outbox_secret=secret)
+
+    key = secret.get_secret_value().encode() if secret else TEST_OUTBOX_KEY_BYTES
+    response = signed_post(client, path, {}, key=key)
+    webhook_still_works = signed_post(client, "/webhooks/email", {})
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "outbox signing is not configured"}
+    assert webhook_still_works.status_code == 422
+
+
+@pytest.mark.parametrize("path", OUTBOX_PATHS)
+def test_the_webhook_secret_does_not_open_the_outbox(client: TestClient, path: str) -> None:
+    response = signed_post(client, path, {}, key=TEST_KEY_BYTES)
+
+    assert response.status_code == 401
+
+
+def test_the_outbox_secret_does_not_open_the_webhook(client: TestClient) -> None:
+    response = signed_post(client, "/webhooks/email", {}, key=TEST_OUTBOX_KEY_BYTES)
+
+    assert response.status_code == 401
+
+
+def test_a_rejection_logs_the_route_not_what_the_caller_sent(
+    client: TestClient, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.intake.signing.rejections", RejectionLog())
+
+    with caplog.at_level(logging.WARNING, logger="app.intake.signing"):
+        client.post("/outbox/8c0f6f4e-4f7a-4d36-9f55-2f0a5f0f9b0e%0aFAKE%20LOG/result", json={})
+        client.post("/outbox/8c0f6f4e-4f7a-4d36-9f55-2f0a5f0f9b0e/result", json={})
+
+    [record] = caplog.records  # the second rejection is only counted
+    assert "/outbox/{ticket_id}/result" in record.getMessage()
+    assert "FAKE" not in caplog.text
+    assert "8c0f6f4e" not in caplog.text
 
 
 @pytest.mark.parametrize("path", SIGNED_PATHS)

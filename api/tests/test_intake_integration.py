@@ -9,6 +9,7 @@ with `docker compose up -d db`; without it these tests skip locally and fail in 
 
 import asyncio
 import logging
+from collections import Counter
 from collections.abc import Iterator
 from typing import Any
 from uuid import UUID, uuid4
@@ -18,16 +19,19 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.agent.factory import create_ticket_agent
 from app.config import Settings
 from app.db import create_pool
 from app.llm.embeddings import MOCK_EMBEDDING_MODEL, embed_texts
 from app.main import create_app
+from app.orders.provider import SeedOrdersProvider
 from app.rag.ingest import ingest_policies
-from app.tickets import service
-from app.tickets.models import NewTicket
+from app.tickets import process_pending as process_pending_module
+from app.tickets import repository, service
+from app.tickets.models import NewTicket, TicketSource
 from app.tickets.process_pending import process_pending
 from tests.conftest import scratch_database
-from tests.signed import TEST_WEBHOOK_SECRET, signed_post
+from tests.signed import TEST_OUTBOX_SECRET, TEST_WEBHOOK_SECRET, signed_post
 
 pytestmark = pytest.mark.integration
 
@@ -39,7 +43,11 @@ def settings(database_url: str) -> Iterator[Settings]:
     """A scratch database, migrated and with the seed policies ingested."""
     with scratch_database(database_url) as url:
         mock_settings = Settings(
-            database_url=url, llm_mock=True, app_env="test", webhook_secret=TEST_WEBHOOK_SECRET
+            database_url=url,
+            llm_mock=True,
+            app_env="test",
+            webhook_secret=TEST_WEBHOOK_SECRET,
+            outbox_secret=TEST_OUTBOX_SECRET,
         )
 
         async def ingest() -> None:
@@ -170,32 +178,69 @@ def test_a_duplicate_of_a_ticket_still_received_schedules_it_again(
     assert detail["status"] == "auto_approved"
 
 
-def test_startup_processes_tickets_left_in_received(
-    settings: Settings, process_calls: list[UUID]
-) -> None:
-    async def store_without_processing() -> UUID:
+def store(
+    settings: Settings,
+    source: TicketSource = "n8n",
+    status: str = "received",
+    subject: str = "Where is my order #1042?",
+    body: str = "Hi, when will order #1042 arrive?",
+) -> UUID:
+    """A ticket stored without processing, optionally moved to 'failed' (a lost or failed
+    run). Uses its own pool, like another process would."""
+
+    async def run() -> UUID:
         pool = create_pool(settings.database_url)
         await pool.open(wait=True)
         try:
             new = NewTicket(
-                message_id=f"left-behind-{uuid4()}@mail.example.com",
+                message_id=f"stored-{uuid4()}@mail.example.com",
                 customer_email=EMMA,
-                subject="Where is my order #1042?",
-                body="Hi, when will order #1042 arrive?",
-                source="n8n",
+                subject=subject,
+                body=body,
+                source=source,
             )
-            return (await service.create_ticket(pool, new)).ticket.id
+            ticket_id = (await service.create_ticket(pool, new)).ticket.id
+            if status == "failed":
+                async with pool.connection() as conn:
+                    await conn.execute(
+                        "UPDATE tickets SET status = 'failed', error = 'draft_reply failed: "
+                        "provider outage' WHERE id = %s",
+                        (ticket_id,),
+                    )
+            return ticket_id
         finally:
             await pool.close()
 
-    ticket_id = asyncio.run(store_without_processing())
+    return asyncio.run(run())
+
+
+def status_of(settings: Settings, ticket_id: UUID) -> str:
+    with psycopg.connect(settings.database_url) as conn:
+        row = conn.execute("SELECT status FROM tickets WHERE id = %s", (ticket_id,)).fetchone()
+    assert row is not None
+    return str(row[0])
+
+
+def test_startup_processes_webhook_tickets_left_in_received_and_nothing_else(
+    settings: Settings, process_calls: list[UUID]
+) -> None:
+    from_n8n = store(settings, "n8n")
+    from_test_form = store(settings, "test_form")
+    from_eval = store(settings, "eval")
+    from_demo = store(settings, "demo")
+    failed = store(settings, "n8n", status="failed")
 
     with TestClient(create_app(settings)) as client:
         wait_idle(client)
-        detail = client.get(f"/tickets/{ticket_id}").json()
 
-    assert ticket_id in process_calls
-    assert detail["status"] == "auto_approved"
+    assert {from_n8n, from_test_form} <= set(process_calls)
+    assert not {from_eval, from_demo, failed} & set(process_calls)
+    assert status_of(settings, from_n8n) == "auto_approved"
+    assert status_of(settings, from_test_form) == "auto_approved"
+    # Demo and eval tickets belong to whoever created them; failed ones wait for a person.
+    assert status_of(settings, from_eval) == "received"
+    assert status_of(settings, from_demo) == "received"
+    assert status_of(settings, failed) == "failed"
 
 
 def test_a_refund_email_waits_for_a_person_and_queues_nothing(settings: Settings) -> None:
@@ -304,35 +349,103 @@ async def test_an_interrupted_run_puts_the_ticket_back_to_received(settings: Set
     assert released.status == "received"
 
 
-def test_the_process_pending_command_processes_received_tickets(settings: Settings) -> None:
-    async def store_two() -> list[UUID]:
-        pool = create_pool(settings.database_url)
-        await pool.open(wait=True)
-        try:
-            ids = []
-            for subject, body in [
-                ("Where is my order #1042?", "Hi, when will order #1042 arrive?"),
-                ("Refund for #1047", "One mug arrived chipped. I'd like my money back please."),
-            ]:
-                new = NewTicket(
-                    message_id=f"pending-{uuid4()}@mail.example.com",
-                    customer_email=EMMA,
-                    subject=subject,
-                    body=body,
-                    source="n8n",
-                )
-                ids.append((await service.create_ticket(pool, new)).ticket.id)
-            return ids
-        finally:
-            await pool.close()
-
-    asyncio.run(store_two())
+def test_the_process_pending_command_processes_waiting_webhook_tickets_only(
+    settings: Settings,
+) -> None:
+    order_status = store(settings, "n8n")
+    refund = store(
+        settings,
+        "n8n",
+        subject="Refund for #1047",
+        body="One mug arrived chipped. I'd like my money back please.",
+    )
+    from_eval = store(settings, "eval")
+    failed = store(settings, "n8n", status="failed")
 
     statuses = asyncio.run(process_pending(settings))
     again = asyncio.run(process_pending(settings))
 
-    # Other tests in this module may have left tickets in 'received' too.
+    # Other tests in this module may have left webhook tickets in 'received' too.
     assert statuses["auto_approved"] >= 1
     assert statuses["awaiting_approval"] >= 1
     assert set(statuses) <= {"auto_approved", "awaiting_approval"}
     assert again.total() == 0
+    assert status_of(settings, order_status) == "auto_approved"
+    assert status_of(settings, refund) == "awaiting_approval"
+    assert status_of(settings, from_eval) == "received"
+    assert status_of(settings, failed) == "failed"  # only with --include-failed
+
+
+def test_process_pending_can_retry_failed_webhook_tickets(settings: Settings) -> None:
+    """After a model provider outage: every failed webhook ticket gets another run."""
+    failed = store(settings, "n8n", status="failed")
+    failed_eval = store(settings, "eval", status="failed")
+
+    statuses = asyncio.run(process_pending(settings, include_failed=True))
+
+    assert statuses["auto_approved"] >= 1
+    assert status_of(settings, failed) == "auto_approved"
+    assert status_of(settings, failed_eval) == "failed"
+
+
+def test_process_pending_include_failed_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[bool] = []
+
+    async def fake(settings: Settings, include_failed: bool = False) -> Any:
+        seen.append(include_failed)
+        return Counter()
+
+    monkeypatch.setattr(process_pending_module, "process_pending", fake)
+    monkeypatch.setattr(process_pending_module, "get_settings", lambda: Settings(llm_mock=True))
+    for argv in (["process_pending"], ["process_pending", "--include-failed"]):
+        monkeypatch.setattr("sys.argv", argv)
+        process_pending_module.main()
+
+    assert seen == [False, True]
+
+
+@pytest.mark.asyncio
+async def test_a_run_cancelled_while_saving_its_result_still_saves_it(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The final write is shielded: cancelling the run then does not lose the result,
+    and the ticket never stays in 'processing'."""
+    saving = asyncio.Event()
+    may_save = asyncio.Event()
+    original_update = repository.update_ticket
+
+    async def slow_update(conn: Any, ticket_id: UUID, values: dict[str, Any]) -> None:
+        saving.set()
+        await may_save.wait()
+        await original_update(conn, ticket_id, values)
+
+    monkeypatch.setattr(repository, "update_ticket", slow_update)
+    pool = create_pool(settings.database_url)
+    await pool.open(wait=True)
+    try:
+        new = NewTicket(
+            message_id=f"cancelled-save-{uuid4()}@mail.example.com",
+            customer_email=EMMA,
+            subject="Where is my order #1042?",
+            body="Hi, when will order #1042 arrive?",
+            source="n8n",
+        )
+        ticket_id = (await service.create_ticket(pool, new)).ticket.id
+        agent = create_ticket_agent(pool, settings, SeedOrdersProvider())
+        run = asyncio.create_task(service.process_ticket(pool, agent, ticket_id))
+        await asyncio.wait_for(saving.wait(), timeout=10)
+
+        run.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await run
+        may_save.set()
+        for _ in range(100):  # the shielded save finishes on its own
+            ticket = await service.get_ticket(pool, ticket_id, MOCK_EMBEDDING_MODEL)
+            if ticket.status != "received":
+                break
+            await asyncio.sleep(0.05)
+    finally:
+        await pool.close()
+
+    assert ticket.status == "auto_approved"
+    assert ticket.final_reply is not None

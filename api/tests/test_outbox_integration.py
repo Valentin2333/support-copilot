@@ -37,7 +37,7 @@ from app.stats.queries import collect_stats
 from app.tickets import service
 from app.tickets.models import NewTicket, TicketSource
 from tests.conftest import scratch_database
-from tests.signed import TEST_WEBHOOK_SECRET, signed_post
+from tests.signed import TEST_OUTBOX_SECRET, TEST_WEBHOOK_SECRET, signed_post
 
 pytestmark = pytest.mark.integration
 
@@ -47,7 +47,11 @@ def settings(database_url: str) -> Iterator[Settings]:
     """A scratch database, migrated and with the seed policies ingested."""
     with scratch_database(database_url) as url:
         mock_settings = Settings(
-            database_url=url, llm_mock=True, app_env="test", webhook_secret=TEST_WEBHOOK_SECRET
+            database_url=url,
+            llm_mock=True,
+            app_env="test",
+            webhook_secret=TEST_WEBHOOK_SECRET,
+            outbox_secret=TEST_OUTBOX_SECRET,
         )
 
         async def ingest() -> None:
@@ -161,17 +165,23 @@ async def processed(
 
 
 @pytest.mark.asyncio
-async def test_an_auto_approved_webhook_ticket_is_queued(
+async def test_only_an_auto_approved_email_ticket_is_queued(
     pool: AsyncConnectionPool, settings: Settings
 ) -> None:
-    from_webhook = await processed(pool, settings, ORDER_STATUS, "n8n")
+    from_email = await processed(pool, settings, ORDER_STATUS, "n8n")
     from_test_form = await processed(pool, settings, ORDER_STATUS, "test_form")
     from_demo = await processed(pool, settings, ORDER_STATUS, "demo")
+    from_eval = await processed(pool, settings, ORDER_STATUS, "eval")
 
-    assert from_webhook.status == from_test_form.status == from_demo.status == "auto_approved"
-    assert (from_webhook.reply_status, from_test_form.reply_status) == ("pending", "pending")
-    # Demo and eval tickets have made-up addresses: never emailed.
+    assert {t.status for t in (from_email, from_test_form, from_demo, from_eval)} == {
+        "auto_approved"
+    }
+    assert from_email.reply_status == "pending"
+    # The test form's reply is shown in the dashboard only; demo and eval tickets have
+    # made-up addresses. None of them is ever emailed.
+    assert from_test_form.reply_status == "none"
     assert from_demo.reply_status == "none"
+    assert from_eval.reply_status == "none"
 
 
 @pytest.mark.asyncio
@@ -206,6 +216,7 @@ async def test_the_database_refuses_to_queue_what_must_never_be_sent(
     pool: AsyncConnectionPool,
 ) -> None:
     demo = await approved_reply(pool, source="demo", reply_status="none")
+    test_form = await approved_reply(pool, source="test_form", reply_status="none")
     async with pool.connection() as conn:
         waiting = await conn.execute(
             "INSERT INTO tickets (message_id, customer_email, subject, body, source, "
@@ -216,7 +227,7 @@ async def test_the_database_refuses_to_queue_what_must_never_be_sent(
         waiting_row = await waiting.fetchone()
     assert waiting_row is not None
 
-    for ticket_id in (demo, waiting_row[0]):
+    for ticket_id in (demo, test_form, waiting_row[0]):
         with pytest.raises(psycopg.errors.CheckViolation):
             async with pool.connection() as conn:
                 await conn.execute(

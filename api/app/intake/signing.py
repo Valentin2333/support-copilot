@@ -3,7 +3,11 @@
 Every signed request carries two headers:
 
     X-Copilot-Timestamp: 1765450800          (unix seconds)
-    X-Copilot-Signature: v1=<lowercase hex>  (HMAC-SHA256 with WEBHOOK_SECRET)
+    X-Copilot-Signature: v1=<lowercase hex>  (HMAC-SHA256 with the endpoint's secret)
+
+Two secrets, one per caller role: WEBHOOK_SECRET signs `POST /webhooks/email` (n8n and,
+from milestone 8, the dashboard's server); OUTBOX_SECRET signs the outbox endpoints
+(n8n only). Whoever can only create tickets cannot read or settle the outbox.
 
 The signature covers, byte for byte:
 
@@ -13,8 +17,8 @@ METHOD is upper case, path is the URL path without the query string. Binding the
 and path means a captured request cannot be replayed against another endpoint; the
 timestamp window limits how long it can be replayed at all.
 
-Routes use `signed_body` (the verified raw bytes) or `signed_json(Model)` (the verified
-body parsed with Pydantic) as a dependency. The order of checks is fixed: secret
+Routes use `signed_json(Model, key)` (the verified body parsed with Pydantic) as a
+dependency. The order of checks is fixed: secret
 configured (else 503), body size (413), signature and timestamp (401), payload (422).
 The body is never parsed before the signature is verified.
 """
@@ -25,9 +29,9 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Any
+from typing import Any, Literal
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 
@@ -43,7 +47,10 @@ MIN_SECRET_CHARS = 32
 _TIMESTAMP_SHAPE = re.compile(r"[0-9]{1,12}")
 _SIGNATURE_SHAPE = re.compile(r"v1=([0-9a-f]{64})")
 
-NOT_CONFIGURED = "webhook signing is not configured"
+# Which secret signs an endpoint: WEBHOOK_SECRET or OUTBOX_SECRET.
+SigningKey = Literal["webhook", "outbox"]
+SECRET_VARIABLES: dict[SigningKey, str] = {"webhook": "WEBHOOK_SECRET", "outbox": "OUTBOX_SECRET"}
+
 INVALID_SIGNATURE = "invalid signature"
 TOO_LARGE = "request body is too large"
 
@@ -52,14 +59,46 @@ class InvalidSignature(Exception):
     """Any signature problem. Deliberately says nothing about which check failed."""
 
 
-def signing_secret(settings: Settings) -> bytes | None:
+def signing_secret(settings: Settings, key: SigningKey) -> bytes | None:
     """The secret as bytes, or None if it is unset or too short to be safe."""
-    if settings.webhook_secret is None:
+    configured = settings.webhook_secret if key == "webhook" else settings.outbox_secret
+    if configured is None:
         return None
-    secret = settings.webhook_secret.get_secret_value()
+    secret = configured.get_secret_value()
     if len(secret) < MIN_SECRET_CHARS:
         return None
     return secret.encode()
+
+
+def not_configured_message(key: SigningKey) -> str:
+    return f"{key} signing is not configured"
+
+
+class RejectionLog:
+    """Logs rejected signatures at most once per interval, with a count of the rest, so
+    a flood of bad requests cannot flood the log. Only the route template is logged
+    (a constant from our code), never anything the caller sent."""
+
+    def __init__(self, interval_seconds: float = 60.0) -> None:
+        self.interval_seconds = interval_seconds
+        self._last_logged: float | None = None
+        self._not_logged = 0
+
+    def record(self, route: str) -> None:
+        now = time.monotonic()
+        if self._last_logged is not None and now - self._last_logged < self.interval_seconds:
+            self._not_logged += 1
+            return
+        logger.warning(
+            "Rejected a request to %s: invalid signature (%d more rejected since the last warning)",
+            route,
+            self._not_logged,
+        )
+        self._last_logged = now
+        self._not_logged = 0
+
+
+rejections = RejectionLog()
 
 
 def signing_string(timestamp: int, method: str, path: str, body: bytes) -> bytes:
@@ -127,12 +166,12 @@ async def read_capped_body(request: Request, max_bytes: int) -> bytes:
     return b"".join(chunks)
 
 
-async def signed_body(request: Request) -> bytes:
-    """FastAPI dependency: the raw body of a correctly signed request."""
+async def verified_body(request: Request, key: SigningKey) -> bytes:
+    """The raw body of a request correctly signed with the `key` secret."""
     settings: Settings = request.app.state.settings
-    secret = signing_secret(settings)
+    secret = signing_secret(settings, key)
     if secret is None:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=NOT_CONFIGURED)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=not_configured_message(key))
 
     body = await read_capped_body(request, settings.webhook_max_body_bytes)
     try:
@@ -147,19 +186,28 @@ async def signed_body(request: Request) -> bytes:
             tolerance_s=settings.webhook_tolerance_s,
         )
     except InvalidSignature:
-        logger.warning("Rejected a request to %s: invalid signature", request.url.path)
+        rejections.record(route_template(request))
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail=INVALID_SIGNATURE) from None
     return body
 
 
-def signed_json[ModelT: BaseModel](model: type[ModelT]) -> Callable[..., Awaitable[ModelT]]:
-    """FastAPI dependency factory: the verified body, parsed and validated as `model`.
+def route_template(request: Request) -> str:
+    """The matched route as declared in code (`/outbox/{ticket_id}/result`)."""
+    return str(getattr(request.scope.get("route"), "path_format", "unknown route"))
+
+
+def signed_json[ModelT: BaseModel](
+    model: type[ModelT], key: SigningKey
+) -> Callable[..., Awaitable[ModelT]]:
+    """FastAPI dependency factory: the body signed with the `key` secret, parsed and
+    validated as `model`.
 
     Invalid JSON or a payload that does not fit the model is a 422, in FastAPI's usual
     error format but without echoing the submitted values back.
     """
 
-    async def dependency(body: Annotated[bytes, Depends(signed_body)]) -> ModelT:
+    async def dependency(request: Request) -> ModelT:
+        body = await verified_body(request, key)
         try:
             return model.model_validate_json(body)
         except ValidationError as error:

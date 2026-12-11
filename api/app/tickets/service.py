@@ -38,9 +38,14 @@ POOL_TIMEOUT_SECONDS = 5.0
 # Who decided when no person was involved. Real staff identities arrive with auth.
 AUTO_DECIDER = "policy_gate"
 DEFAULT_STAFF_DECIDER = "staff"
-# Replies are emailed only to customers who wrote in through the signed webhook. Demo and
-# eval tickets have made-up addresses and are never sent (a database constraint agrees).
-SENDABLE_SOURCES: frozenset[TicketSource] = frozenset({"n8n", "test_form"})
+# Tickets that arrive through the signed webhook. Only these are processed in the
+# background, recovered on startup and handled by `process_pending`; demo and eval
+# tickets are processed by whoever created them.
+WEBHOOK_SOURCES: frozenset[TicketSource] = frozenset({"n8n", "test_form"})
+# Replies are emailed only to customers who wrote in by email (n8n). Test-form replies are
+# shown in the dashboard only; demo and eval tickets have made-up addresses. A database
+# constraint agrees (migration 0005).
+SENDABLE_SOURCES: frozenset[TicketSource] = frozenset({"n8n"})
 
 
 class TicketNotFound(LookupError):
@@ -67,7 +72,7 @@ async def create_ticket(pool: AsyncConnectionPool, new: NewTicket) -> CreateTick
             return CreateTicketResult(ticket=inserted, created=True)
         existing = await repository.get_ticket_by_message_id(conn, new.message_id)
     if existing is None:  # deleted between the two statements; practically impossible
-        raise RuntimeError(f"ticket with message_id {new.message_id!r} vanished")
+        raise RuntimeError("a ticket with this message_id vanished between two statements")
     return CreateTicketResult(ticket=existing, created=False)
 
 
@@ -76,41 +81,56 @@ async def process_ticket(pool: AsyncConnectionPool, agent: TicketAgent, ticket_i
 
     A ticket in any other state is returned unchanged, so calling this twice is safe.
     On failure the ticket becomes 'failed' with a short, safe error and no reply.
-    If the run is cancelled (the API shuts down), the ticket goes back to 'received',
-    so the next start picks it up again.
-    """
-    async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
-        claimed = await repository.claim_for_processing(conn, ticket_id)
-        if claimed is None:
-            return await _require_ticket(conn, ticket_id)
 
+    Cancellation (the API shutting down) at any point after the claim never leaves the
+    ticket in 'processing': a result that is being saved is saved anyway (shielded), and
+    otherwise the ticket goes back to 'received', so the next start picks it up again.
+    """
+    claimed: Ticket | None = None
+    try:
+        async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
+            claimed = await repository.claim_for_processing(conn, ticket_id)
+            if claimed is None:
+                return await _require_ticket(conn, ticket_id)
+        return await _run_agent(pool, agent, claimed)
+    except asyncio.CancelledError:
+        if claimed is not None:
+            # Shielded: the release must finish even though this task is being cancelled.
+            # If the claim itself was rolled back, the release finds nothing to do.
+            await asyncio.shield(_release(pool, ticket_id))
+        raise
+
+
+async def _run_agent(pool: AsyncConnectionPool, agent: TicketAgent, claimed: Ticket) -> Ticket:
+    ticket_id = claimed.id
     try:
         # Every LLM call of this run is logged against the ticket.
         with ticket_scope(str(ticket_id)):
             outcome = await agent.start(ticket_input(claimed))
-    except asyncio.CancelledError:
-        # Shielded: the release must finish even though this task is being cancelled.
-        await asyncio.shield(_release(pool, ticket_id))
-        raise
     except AgentNodeError as error:
-        return await _fail(pool, ticket_id, error.safe_message)
+        return await asyncio.shield(_fail(pool, ticket_id, error.safe_message))
     except Exception as error:
         logger.error(
             "Agent run for ticket %s failed outside a node: %s", ticket_id, type(error).__name__
         )
-        return await _fail(pool, ticket_id, f"agent run failed ({type(error).__name__})")
+        message = f"agent run failed ({type(error).__name__})"
+        return await asyncio.shield(_fail(pool, ticket_id, message))
 
-    async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
-        await repository.update_ticket(conn, ticket_id, outcome_columns(outcome, claimed.source))
-        return await _require_ticket(conn, ticket_id)
+    columns = outcome_columns(outcome, claimed.source)
+    return await asyncio.shield(_save(pool, ticket_id, columns))
 
 
-async def received_ticket_ids(
-    pool: AsyncConnectionPool, wait_seconds: float = POOL_TIMEOUT_SECONDS
+async def unprocessed_webhook_tickets(
+    pool: AsyncConnectionPool,
+    *,
+    include_failed: bool = False,
+    wait_seconds: float = POOL_TIMEOUT_SECONDS,
 ) -> list[UUID]:
-    """Tickets whose processing never started or was interrupted, oldest first."""
+    """Webhook tickets whose processing never started or was interrupted (and, with
+    `include_failed`, those whose run failed), oldest first. Other sources never."""
+    statuses = ["received", "failed"] if include_failed else ["received"]
     async with pool.connection(timeout=wait_seconds) as conn:
-        return await repository.received_ticket_ids(conn)
+        return await repository.ticket_ids_to_process(conn, sorted(WEBHOOK_SOURCES), statuses)
 
 
 async def decide_ticket(
@@ -277,6 +297,12 @@ async def _require_ticket(conn: AsyncConnection, ticket_id: UUID) -> Ticket:
     if ticket is None:
         raise TicketNotFound(str(ticket_id))
     return ticket
+
+
+async def _save(pool: AsyncConnectionPool, ticket_id: UUID, columns: dict[str, Any]) -> Ticket:
+    async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
+        await repository.update_ticket(conn, ticket_id, columns)
+        return await _require_ticket(conn, ticket_id)
 
 
 async def _release(pool: AsyncConnectionPool, ticket_id: UUID) -> None:

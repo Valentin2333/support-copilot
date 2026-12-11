@@ -2,9 +2,10 @@
 
 The webhook answers as soon as the ticket is stored; the agent runs afterwards in a task
 owned by `IntakeRunner`, so n8n never waits on the LLM. At most `max_concurrency` runs
-happen at once. On startup the runner picks up tickets left in 'received' by a crash
-or restart; on shutdown it waits briefly, then cancels what is left (an interrupted run
-puts its ticket back to 'received', see `service.process_ticket`).
+happen at once. On startup the runner picks up webhook tickets left in 'received' by a
+crash or restart; on shutdown it starts nothing new, waits briefly for running tasks,
+then cancels what is left (an interrupted run puts its ticket back to 'received', see
+`service.process_ticket`).
 
 Failures are logged by exception class only, never with ticket text.
 """
@@ -50,7 +51,8 @@ class IntakeRunner:
         self._start(self._recover(), name="recover-received-tickets")
 
     async def wait_idle(self) -> None:
-        """Wait until nothing is queued or running (used by tests and the CLI)."""
+        """Wait until nothing is queued or running, including tasks scheduled while
+        waiting. For tests; the API itself never waits for its background runs."""
         while self._tasks:
             await asyncio.gather(*self._tasks, return_exceptions=True)
 
@@ -74,6 +76,10 @@ class IntakeRunner:
     async def _process(self, ticket_id: UUID) -> None:
         try:
             async with self._slots:
+                if self._closed:
+                    # Shutting down: do not start a new run. The ticket stays 'received'
+                    # and is picked up again on the next start.
+                    return
                 await service.process_ticket(self._pool, self._agent, ticket_id)
         except Exception as error:
             logger.error(
@@ -84,7 +90,7 @@ class IntakeRunner:
 
     async def _recover(self) -> None:
         try:
-            ticket_ids = await service.received_ticket_ids(
+            ticket_ids = await service.unprocessed_webhook_tickets(
                 self._pool, wait_seconds=RECOVERY_POOL_TIMEOUT_SECONDS
             )
         except Exception as error:

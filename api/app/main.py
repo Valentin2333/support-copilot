@@ -13,7 +13,7 @@ from app.db import create_pool
 from app.health import LivenessResponse, ReadinessResponse, check_readiness
 from app.intake.routes import router as intake_router
 from app.intake.runner import IntakeRunner
-from app.intake.signing import MIN_SECRET_CHARS, signing_secret
+from app.intake.signing import MIN_SECRET_CHARS, SECRET_VARIABLES, signing_secret
 from app.llm.call_log import PostgresCallLog, llm_call_logging
 from app.orders.provider import OrdersProvider, SeedOrdersProvider
 from app.orders.routes import router as mock_shopify_router
@@ -74,12 +74,15 @@ def create_app(
 
 
 def warn_if_signing_is_off(settings: Settings) -> None:
-    if signing_secret(settings) is None:
-        logger.warning(
-            "WEBHOOK_SECRET is unset or shorter than %d characters: the webhook and outbox "
-            "endpoints answer 503 until it is set",
-            MIN_SECRET_CHARS,
-        )
+    for key, variable in SECRET_VARIABLES.items():
+        if signing_secret(settings, key) is None:
+            logger.warning(
+                "%s is unset or shorter than %d characters: the %s endpoints answer 503 "
+                "until it is set",
+                variable,
+                MIN_SECRET_CHARS,
+                key,
+            )
 
 
 async def liveness() -> LivenessResponse:

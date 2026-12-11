@@ -3,6 +3,17 @@
 There is deliberately no reply_to field: replies always go to the From address. A
 Reply-To header is set by whoever sent the email, so taking it would let a ticket send
 its reply anywhere. `extra="forbid"` turns such a field into a 422.
+
+Everything here ends up in the database, and some of it in the headers of the outgoing
+reply, so the checks are strict and reject (422) rather than repair:
+
+- message_id: RFC 5322 msg-id characters only (printable ASCII without < > and spaces),
+  because it goes back out in In-Reply-To and References.
+- from_email: one plain address; no characters that could name another recipient or
+  disguise the address (commas, brackets, quotes, controls, bidi overrides).
+- from_name, subject, text: no control characters except tab, newline and carriage
+  return. A NUL byte cannot even be stored by PostgreSQL; a message that fails on it
+  would otherwise be retried by n8n forever.
 """
 
 import re
@@ -25,8 +36,13 @@ from app.tickets.models import (
 IntakeSource = Literal["n8n", "test_form"]
 
 # Characters that are legal in some quoted email addresses but would let one address
-# field name several recipients (or a display name) once it reaches a mail header.
-_RECIPIENT_TRICKS = re.compile(r"[,;<>()\[\]\"\\\x00-\x1f\x7f]")
+# field name several recipients (or a display name) once it reaches a mail header, plus
+# bidirectional overrides that make an address display differently from what it is.
+_RECIPIENT_TRICKS = re.compile(r"[,;<>()\[\]\"\\\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
+# RFC 5322 msg-id characters (without the angle brackets): printable ASCII, no spaces.
+_MESSAGE_ID_SHAPE = re.compile(r"[\x21-\x3b\x3d\x3f-\x7e]+")
+# C0 controls and DEL, except tab, newline and carriage return.
+_CONTROL_CHARACTERS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 def _normalise_message_id(value: Any) -> Any:
@@ -55,6 +71,20 @@ class EmailWebhook(BaseModel):
         default=None, description="ISO 8601 with a timezone; defaults to now."
     )
     source: IntakeSource
+
+    @field_validator("message_id")
+    @classmethod
+    def plain_message_id(cls, value: str) -> str:
+        if not _MESSAGE_ID_SHAPE.fullmatch(value):
+            raise ValueError("message_id may only contain printable ASCII without <, > or spaces")
+        return value
+
+    @field_validator("from_name", "subject", "text")
+    @classmethod
+    def no_control_characters(cls, value: str | None) -> str | None:
+        if value is not None and _CONTROL_CHARACTERS.search(value):
+            raise ValueError("control characters are not allowed (except tab and newlines)")
+        return value
 
     @field_validator("from_email")
     @classmethod

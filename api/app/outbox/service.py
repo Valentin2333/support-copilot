@@ -21,6 +21,8 @@ MAX_ERROR_CHARS = 300
 DEFAULT_SEND_ERROR = "send failed (no reason given)"
 
 _ALREADY_A_REPLY = re.compile(r"re\s*:", re.IGNORECASE)
+# C0 and C1 controls and DEL (ESC, BEL, NUL, ...): never part of a subject line.
+_CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
 class ReplyNotFound(LookupError):
@@ -98,17 +100,18 @@ def outbox_reply(row: dict[str, Any]) -> OutboxReply:
 
 
 def reply_subject(subject: str) -> str:
-    """'Re: ' + the subject, on one line (no CR/LF can reach a mail header), without
-    doubling an existing 'Re:'."""
-    one_line = " ".join(subject.split())
+    """'Re: ' + the subject, on one line (no CR/LF or other control character can reach a
+    mail header), without doubling an existing 'Re:'."""
+    one_line = " ".join(_CONTROL_CHARACTERS.sub(" ", subject).split())
     if _ALREADY_A_REPLY.match(one_line):
         return one_line
     return f"Re: {one_line}".rstrip()
 
 
 def short_error(error: str | None) -> str:
-    """One line, at most MAX_ERROR_CHARS characters."""
-    one_line = " ".join((error or "").split())
+    """One line without control characters (a NUL could not even be stored), at most
+    MAX_ERROR_CHARS characters."""
+    one_line = " ".join(_CONTROL_CHARACTERS.sub(" ", error or "").split())
     return one_line[:MAX_ERROR_CHARS] or DEFAULT_SEND_ERROR
 
 

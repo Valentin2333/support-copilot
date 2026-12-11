@@ -138,7 +138,7 @@ class Ticket(TicketSummary):
     error: str | None
     reply_status: ReplyStatus = Field(
         description="Delivery of final_reply: none (nothing to send), pending, sending, "
-        "sent or failed. Only tickets from the webhook (n8n, test_form) are ever sent."
+        "sent or failed. Only email tickets (source n8n) are ever sent."
     )
     reply_claimed_at: datetime | None = Field(
         description="When the sender claimed the reply; a retry of a reply stuck in "

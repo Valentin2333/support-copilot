@@ -10,6 +10,7 @@ import logging
 from typing import Any
 from uuid import UUID, uuid4
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg_pool import PoolTimeout
@@ -22,7 +23,7 @@ from app.main import create_app
 from app.outbox.models import ResultReport
 from app.outbox.service import reply_subject, short_error
 from app.tickets import process_pending, service
-from tests.signed import TEST_WEBHOOK_SECRET, signed_post
+from tests.signed import TEST_OUTBOX_SECRET, TEST_WEBHOOK_SECRET, signed_post
 
 UNREACHABLE_DATABASE_URL = "postgresql://nobody:nothing@127.0.0.1:1/nowhere"
 
@@ -44,6 +45,7 @@ def client() -> TestClient:
             database_url=UNREACHABLE_DATABASE_URL,
             llm_mock=True,
             webhook_secret=TEST_WEBHOOK_SECRET,
+            outbox_secret=TEST_OUTBOX_SECRET,
         )
     )
     app.state.pool = None  # lifespan not started: any database access would fail loudly
@@ -66,6 +68,19 @@ def client() -> TestClient:
         pytest.param({"from_email": "a,b@evil.example"}, id="from_email with comma"),
         pytest.param({"from_email": "a@evil.example\r\nBcc: x@y.z"}, id="from_email with CRLF"),
         pytest.param({"from_email": '"a"@evil.example'}, id="from_email with quotes"),
+        pytest.param({"from_email": "a@evil\u202eelpmaxe.com"}, id="from_email with RLO"),
+        pytest.param({"from_email": "a\u2066b@evil.example"}, id="from_email with LRI"),
+        pytest.param({"message_id": "abc\r\nBcc: victim@evil.example"}, id="message_id with CRLF"),
+        pytest.param({"message_id": "<x> <y>"}, id="message_id with brackets inside"),
+        pytest.param({"message_id": "a b@mail"}, id="message_id with a space"),
+        pytest.param({"message_id": "a\x00b@mail"}, id="message_id with NUL"),
+        pytest.param({"message_id": "caf\u00e9@mail"}, id="message_id not ASCII"),
+        pytest.param({"text": "Hello\x00there"}, id="NUL in text"),
+        pytest.param({"subject": "Hi\x00"}, id="NUL in subject"),
+        pytest.param({"from_name": "Emma\x00"}, id="NUL in from_name"),
+        pytest.param({"subject": "Hi \x1b[31m red"}, id="ESC in subject"),
+        pytest.param({"text": "ding \x07"}, id="BEL in text"),
+        pytest.param({"text": "rub \x7f"}, id="DEL in text"),
         pytest.param({"text": "   "}, id="blank text"),
         pytest.param({"text": "x" * 20_001}, id="text too long"),
         pytest.param({"subject": "x" * 501}, id="subject too long"),
@@ -98,6 +113,15 @@ def test_a_json_array_is_not_an_email(client: TestClient) -> None:
 def test_reply_to_is_refused_not_ignored() -> None:
     with pytest.raises(ValidationError, match="reply_to"):
         EmailWebhook.model_validate(VALID_EMAIL | {"reply_to": "attacker@evil.example"})
+
+
+def test_tabs_and_newlines_are_fine_in_the_text_fields() -> None:
+    email = EmailWebhook.model_validate(
+        VALID_EMAIL | {"text": "Line one\r\n\tLine two\n", "subject": "A\tB"}
+    )
+
+    assert email.text == "Line one\r\n\tLine two"  # surrounding whitespace is stripped
+    assert email.subject == "A\tB"
 
 
 def test_message_id_brackets_and_whitespace_are_stripped() -> None:
@@ -176,6 +200,8 @@ def test_valid_results() -> None:
         ("Line one\r\nBcc: attacker@evil.example", "Re: Line one Bcc: attacker@evil.example"),
         ("", "Re:"),
         ("  spaced   out  ", "Re: spaced out"),
+        ("Alarm\x07 \x1b[2Jcleared\x00", "Re: Alarm [2Jcleared"),
+        ("C1\x85control", "Re: C1 control"),
     ],
 )
 def test_reply_subject(subject: str, expected: str) -> None:
@@ -187,6 +213,7 @@ def test_send_errors_are_one_short_line() -> None:
     assert len(short_error("x" * 5000)) == 300
     assert short_error(None) == "send failed (no reason given)"
     assert short_error("   ") == "send failed (no reason given)"
+    assert short_error("bad\x00byte\x1b") == "bad byte"
 
 
 # --- The background runner ----------------------------------------------------------
@@ -292,10 +319,28 @@ async def test_close_cancels_what_is_still_running_and_refuses_new_work(
 
 
 @pytest.mark.asyncio
+async def test_queued_runs_do_not_start_once_shutdown_has_begun(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = FakeProcessing(delay=0.05)
+    runner = runner_with(monkeypatch, fake, concurrency=1)
+    running, queued = uuid4(), uuid4()
+    runner.schedule(running)
+    runner.schedule(queued)  # gets the slot during close()'s grace period
+    await asyncio.sleep(0.01)
+
+    await runner.close(grace_seconds=5)
+
+    assert fake.calls == [running]  # the queued ticket stays 'received' for the next start
+    assert fake.cancelled == 0
+
+
+@pytest.mark.asyncio
 async def test_close_lets_quick_runs_finish(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = FakeProcessing(delay=0.01)
     runner = runner_with(monkeypatch, fake)
     runner.schedule(uuid4())
+    await asyncio.sleep(0.001)  # the run has started
 
     await runner.close(grace_seconds=5)
 
@@ -311,7 +356,7 @@ async def test_startup_recovery_schedules_received_tickets(monkeypatch: pytest.M
     async def received(pool: Any, wait_seconds: float) -> list[UUID]:
         return left_behind
 
-    monkeypatch.setattr(service, "received_ticket_ids", received)
+    monkeypatch.setattr(service, "unprocessed_webhook_tickets", received)
 
     runner.recover_in_background()
     await runner.wait_idle()
@@ -328,7 +373,7 @@ async def test_startup_recovery_survives_an_unreachable_database(
     async def unreachable(pool: Any, wait_seconds: float) -> list[UUID]:
         raise TimeoutError
 
-    monkeypatch.setattr(service, "received_ticket_ids", unreachable)
+    monkeypatch.setattr(service, "unprocessed_webhook_tickets", unreachable)
 
     with caplog.at_level(logging.WARNING, logger="app.intake.runner"):
         runner.recover_in_background()
@@ -362,6 +407,22 @@ def test_a_database_outage_is_a_503(client: TestClient, path: str, payload: Any)
 
     assert response.status_code == 503
     assert "database error" in response.json()["detail"]
+
+
+class RefusingPool:
+    """A pool whose database refuses the data (like a NUL byte in a text column)."""
+
+    def connection(self, timeout: float | None = None) -> Any:
+        raise psycopg.DataError("invalid byte sequence")
+
+
+def test_data_the_database_refuses_is_a_422_not_a_retryable_503(client: TestClient) -> None:
+    client.app.state.pool = RefusingPool()  # type: ignore[attr-defined]
+
+    response = signed_post(client, "/webhooks/email", VALID_EMAIL)
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "the email cannot be stored"}
 
 
 def test_retry_during_a_database_outage_is_a_503(client: TestClient) -> None:

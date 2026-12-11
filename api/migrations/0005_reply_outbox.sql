@@ -2,7 +2,7 @@
 -- pending replies (POST /outbox/claim), sends them and reports each result
 -- (POST /outbox/{id}/result). See docs/adr/0005-signed-intake-and-outbox.md.
 --
---   none    nothing to send (not decided yet, rejected, failed, or not a webhook ticket)
+--   none    nothing to send (not decided yet, rejected, failed, or not an email ticket)
 --   pending approved (by the policy gate or a person) and waiting for the sender
 --   sending claimed by a sender under reply_claim_id; never reclaimed automatically,
 --           so a reply is sent at most once (a person can retry after 15 minutes)
@@ -25,12 +25,13 @@ ALTER TABLE tickets
     ADD COLUMN reply_error      text;         -- the sender's short error when 'failed'
 
 ALTER TABLE tickets
-    -- Only an approved reply can be sent, and only to a customer who wrote in through the
-    -- signed webhook: demo and eval tickets have made-up addresses.
+    -- Only an approved reply can be sent, and only to a customer who wrote in by email
+    -- (source 'n8n'). Test-form replies are shown in the dashboard only; demo and eval
+    -- tickets have made-up addresses.
     ADD CONSTRAINT tickets_reply_needs_approval CHECK (
         reply_status = 'none'
         OR (status IN ('auto_approved', 'approved') AND final_reply IS NOT NULL
-            AND source IN ('n8n', 'test_form'))
+            AND source = 'n8n')
     ),
     ADD CONSTRAINT tickets_reply_sending_has_claim CHECK (
         reply_status <> 'sending' OR (reply_claim_id IS NOT NULL AND reply_claimed_at IS NOT NULL)

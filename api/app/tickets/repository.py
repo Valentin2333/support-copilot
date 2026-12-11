@@ -214,10 +214,14 @@ async def release_claim(conn: AsyncConnection, ticket_id: UUID) -> None:
     )
 
 
-async def received_ticket_ids(conn: AsyncConnection) -> list[UUID]:
-    """Tickets stored but never processed (their run was lost), oldest first."""
+async def ticket_ids_to_process(
+    conn: AsyncConnection, sources: Sequence[str], statuses: Sequence[str]
+) -> list[UUID]:
+    """Tickets from these sources in these statuses, oldest first."""
     cursor = await conn.execute(
-        "SELECT id FROM tickets WHERE status = 'received' ORDER BY received_at, id"
+        "SELECT id FROM tickets WHERE source = ANY(%(sources)s) AND status = ANY(%(statuses)s) "
+        "ORDER BY received_at, id",
+        {"sources": list(sources), "statuses": list(statuses)},
     )
     return [ticket_id for (ticket_id,) in await cursor.fetchall()]
 

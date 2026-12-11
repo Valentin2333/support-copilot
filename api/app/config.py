@@ -51,11 +51,13 @@ class Settings(BaseSettings):
     langfuse_secret_key: SecretStr | None = None
     langfuse_host: str | None = None
 
-    # Signed intake and outbox endpoints (app/intake/signing.py). Without a secret of at
-    # least 32 characters every signed endpoint answers 503: unsigned requests are never
-    # accepted. Requests whose timestamp is more than WEBHOOK_TOLERANCE_S away from now,
-    # or whose body is larger than WEBHOOK_MAX_BODY_BYTES, are refused.
+    # Signed endpoints (app/intake/signing.py). WEBHOOK_SECRET signs POST /webhooks/email;
+    # OUTBOX_SECRET signs the outbox (claim and result). Without a secret of at least 32
+    # characters its endpoints answer 503: unsigned requests are never accepted. Requests
+    # whose timestamp is more than WEBHOOK_TOLERANCE_S away from now, or whose body is
+    # larger than WEBHOOK_MAX_BODY_BYTES, are refused (both settings apply to all of them).
     webhook_secret: SecretStr | None = None
+    outbox_secret: SecretStr | None = None
     webhook_tolerance_s: int = Field(default=300, ge=1, le=3600)
     webhook_max_body_bytes: int = Field(default=256 * 1024, ge=1024, le=10 * 1024 * 1024)
     # How many tickets from the webhook the API processes with the agent at the same time.

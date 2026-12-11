@@ -1,10 +1,10 @@
 """`POST /webhooks/email`: the signed intake endpoint for customer emails.
 
 n8n (and, from milestone 8, the dashboard's test form, signing server-side) posts each
-email here. The ticket is stored and the response sent at once; the agent runs in the
-background (app/intake/runner.py). `message_id` makes the call idempotent: a repeat
-returns the existing ticket and starts no second run, unless the first run was lost
-(the ticket is still 'received').
+email here, signed with WEBHOOK_SECRET. The ticket is stored and the response sent at
+once; the agent runs in the background (app/intake/runner.py). `message_id` makes the
+call idempotent: a repeat returns the existing ticket and starts no second run, unless
+the first run was lost (the ticket is still 'received').
 """
 
 import logging
@@ -38,13 +38,20 @@ _RESPONSES: dict[int | str, dict[str, Any]] = {
 async def receive_email(
     request: Request,
     response: Response,
-    email: Annotated[EmailWebhook, Depends(signed_json(EmailWebhook))],
+    email: Annotated[EmailWebhook, Depends(signed_json(EmailWebhook, "webhook"))],
 ) -> IntakeResult:
     """Store a customer email as a ticket (202) and process it in the background.
     A duplicate message_id returns the existing ticket (200, created=false)."""
     pool: AsyncConnectionPool = request.app.state.pool
     try:
         result = await service.create_ticket(pool, email.to_new_ticket())
+    except psycopg.DataError as error:
+        # Data the database cannot store, but that slipped past the payload checks. A 422,
+        # not a 503: retrying the same email would fail the same way forever.
+        logger.warning("Email intake refused by the database: %s", type(error).__name__)
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, detail="the email cannot be stored"
+        ) from error
     except (PoolTimeout, psycopg.Error) as error:
         logger.warning("Email intake failed on the database: %s", type(error).__name__)
         raise HTTPException(
