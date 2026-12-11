@@ -44,6 +44,7 @@ Backend (run in `api/`):
 - Type check: `uv run mypy`
 - Tests: `uv run pytest` (integration tests need the database; they skip locally when it is unreachable and fail in CI)
 - Migrations: `uv run python -m app.migrate`
+- Ingest the seed policies for retrieval: `uv run python -m app.rag.ingest` (idempotent: only new or changed chunks are embedded; the Docker entrypoint runs it after migrations)
 - Run the API locally: `uv run uvicorn app.main:app --reload --loop asyncio:SelectorEventLoop` (the selector loop is required on Windows)
 
 From the repository root:
