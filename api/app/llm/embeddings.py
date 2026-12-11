@@ -139,18 +139,55 @@ async def _embed_with_litellm(texts: Sequence[str], settings: Settings) -> list[
                 timeout=EMBEDDING_TIMEOUT_SECONDS,
             )
         except Exception as error:
+            # Only the exception type: provider messages can echo request details.
             raise EmbeddingError(f"embedding request failed: {type(error).__name__}") from error
-        vectors.extend(vectors_from_response(response.data, expected_count=len(batch)))
+        vectors.extend(vectors_from_response(getattr(response, "data", None), len(batch)))
+    check_same_dimensions(vectors)
     return vectors
 
 
-def vectors_from_response(data: Sequence[Any], expected_count: int) -> list[list[float]]:
-    """Read the vectors out of an OpenAI-style embedding response, ordered by `index`."""
+def vectors_from_response(data: Any, expected_count: int) -> list[list[float]]:
+    """Read and validate the vectors of an OpenAI-style embedding response.
+
+    Items are ordered by their `index` field (provider order if it is missing). Any
+    malformed response raises EmbeddingError instead of a KeyError or TypeError deep
+    inside ingestion or search.
+    """
+    if not isinstance(data, list):
+        raise EmbeddingError("embedding response has no list of results")
     if len(data) != expected_count:
         raise EmbeddingError(f"expected {expected_count} embeddings, got {len(data)}")
     items = [_as_dict(item) for item in data]
-    ordered = sorted(items, key=lambda item: int(item.get("index", 0)))
-    return [[float(value) for value in item["embedding"]] for item in ordered]
+    ordered = sorted(enumerate(items), key=lambda pair: _index_of(pair[1], default=pair[0]))
+    vectors = [_vector_of(item) for _, item in ordered]
+    check_same_dimensions(vectors)
+    return vectors
+
+
+def check_same_dimensions(vectors: Sequence[Sequence[float]]) -> None:
+    dimensions = {len(vector) for vector in vectors}
+    if len(dimensions) > 1:
+        raise EmbeddingError(f"embeddings have mixed dimensions: {sorted(dimensions)}")
+
+
+def _vector_of(item: dict[str, Any]) -> list[float]:
+    raw = item.get("embedding")
+    if not isinstance(raw, list) or not raw:
+        raise EmbeddingError("embedding result is missing or empty")
+    try:
+        vector = [float(value) for value in raw]
+    except (TypeError, ValueError) as error:
+        raise EmbeddingError("embedding contains a non-numeric value") from error
+    if not all(math.isfinite(value) for value in vector):
+        raise EmbeddingError("embedding contains NaN or infinity")
+    return vector
+
+
+def _index_of(item: dict[str, Any], default: int) -> int:
+    index = item.get("index", default)
+    if not isinstance(index, int):
+        raise EmbeddingError("embedding result has a non-integer index")
+    return index
 
 
 def _as_dict(item: Any) -> dict[str, Any]:
@@ -158,4 +195,8 @@ def _as_dict(item: Any) -> dict[str, Any]:
     if isinstance(item, dict):
         return item
     model_dump = getattr(item, "model_dump", None)
-    return dict(model_dump()) if callable(model_dump) else dict(vars(item))
+    if callable(model_dump):
+        return dict(model_dump())
+    if hasattr(item, "__dict__"):
+        return dict(vars(item))
+    raise EmbeddingError(f"unexpected embedding result type: {type(item).__name__}")

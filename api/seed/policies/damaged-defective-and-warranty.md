@@ -14,7 +14,7 @@ Keep the item and the packaging until we have reviewed your report, because the 
 
 ## Wrong item received
 
-If we sent the wrong item, colour or size, contact us within 14 days of delivery with a photo of the item and its label. We send the correct item straight away at no cost and email you a prepaid label for the wrong one.
+If we sent the wrong item, colour or size, contact us within 14 days of delivery with a photo of the item and its label. A member of our support team checks the photo against your order and approves the claim, usually within 1 business day. Once it is approved, we send the correct item at no cost and email you a prepaid label for the wrong one. We do not confirm a replacement before that check.
 
 ## Manufacturing defects
 
@@ -31,10 +31,10 @@ This warranty is in addition to your legal rights. Customers in the EU always ke
 
 ## What happens next
 
-A member of our support team reviews every damage, defect or warranty report, usually within 2 business days. Depending on the item and what is available, we offer a repair, a replacement, store credit or a refund, in that order of preference. Our assistants can collect the details and photos, but the decision is always made by a person.
+A member of our support team reviews every damage, defect or warranty report, usually within 2 business days. Depending on the item and what is available, we offer a repair, a replacement, store credit or a refund, in that order of preference. Our assistants can collect the details and photos, but only a team member can approve a repair, replacement, store credit or refund, and you get the outcome in writing after the review.
 
 We never promise a refund or replacement before we have reviewed the photos, and for warranty claims we may need to inspect the item. If inspection is needed, we send you a prepaid label and the item must reach us within 21 days.
 
 ## Repairs
 
-We offer free repairs during the warranty period for seams, buttons and zips on clothing and for leather stitching. Repairs take about 3 weeks, including shipping both ways. After the warranty ends, we can still repair many items for a fixed fee of 15 EUR plus return shipping.
+During the warranty period, repairs to seams, buttons and zips on clothing and to leather stitching are free once a team member has reviewed and approved the warranty claim. Repairs take about 3 weeks, including shipping both ways. After the warranty ends, we can still repair many items for a fixed fee of 15 EUR plus return shipping.

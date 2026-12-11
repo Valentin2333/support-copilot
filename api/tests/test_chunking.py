@@ -1,5 +1,7 @@
 """Unit tests for markdown chunking. Pure functions, no database."""
 
+import re
+
 import pytest
 
 from app.rag.chunking import (
@@ -217,3 +219,26 @@ def test_seed_corpus_chunks_cleanly() -> None:
     assert len(chunk_ids) == len(set(chunk_ids))
     assert all(0 < len(chunk.content) <= DEFAULT_MAX_CHARS for chunk in chunks)
     assert {document.slug for document in documents} >= {"refund-policy", "shipping-and-delivery"}
+
+
+# Words that mean money or goods leaving the store, and the wording that must go with them.
+MONEY_WORDS = re.compile(
+    r"refund|credit|replac|discount|price adjustment|money back|compensat|reimburs|goodwill"
+    r"|no cost|free of charge|free repair",
+    re.IGNORECASE,
+)
+APPROVAL_WORDS = re.compile(r"approv", re.IGNORECASE)
+
+
+def test_every_money_chunk_says_a_person_approves_it() -> None:
+    """Each chunk is retrieved on its own, so each one must carry the approval rule.
+
+    A chunk that says "we refund the full amount" with no approval wording would let
+    the agent quote a promise the store never makes without staff review.
+    """
+    chunks = [chunk for document in load_documents(SEED_DIR) for chunk in document.chunks]
+    money_chunks = [chunk for chunk in chunks if MONEY_WORDS.search(chunk.content)]
+    missing = [chunk.chunk_id for chunk in money_chunks if not APPROVAL_WORDS.search(chunk.content)]
+
+    assert len(money_chunks) >= 20
+    assert missing == []

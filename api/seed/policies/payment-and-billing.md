@@ -12,7 +12,7 @@ Your payment method is authorised when you place the order and charged when the 
 
 ## Pending charges and duplicate payments
 
-Sometimes a failed payment attempt leaves a pending authorisation on your card. That is a hold, not a charge, and your bank releases it within 3 to 7 business days. If you were charged twice, meaning you see two completed charges for the same order, send us a screenshot of your statement with the card number hidden except for the last 4 digits. A team member checks it against our payment records, and a confirmed duplicate charge is refunded in full within 2 business days.
+Sometimes a failed payment attempt leaves a pending authorisation on your card. That is a hold, not a charge, and your bank releases it within 3 to 7 business days. If you were charged twice, meaning you see two completed charges for the same order, send us a screenshot of your statement with the card number hidden except for the last 4 digits. A team member checks it against our payment records. If they confirm a duplicate charge, they approve the refund, which is usually issued within 2 business days. We cannot promise a refund before that check.
 
 ## Invoices and VAT
 
@@ -20,7 +20,7 @@ Every order confirmation includes a VAT invoice as a PDF. If you need an invoice
 
 ## Currency and exchange rates
 
-We charge in euros. If your card is in another currency, your bank converts the amount and may add a fee. Refunds are also made in euros, so the amount returned to your account can differ slightly from what you paid because of exchange rate changes. We cannot cover these differences.
+We charge in euros. If your card is in another currency, your bank converts the amount and may add a fee. Approved refunds are also made in euros, so the amount returned to your account can differ slightly from what you paid because of exchange rate changes. We cannot cover these differences.
 
 ## Payment security
 
@@ -28,4 +28,4 @@ Card payments are processed by our payment provider; we never see or store your 
 
 ## Chargebacks
 
-If you dispute a charge with your bank, please contact us first: most problems are solved faster directly. When a chargeback is opened, we pause any refund already in progress for that order so that you are not refunded twice.
+If you dispute a charge with your bank, please contact us first: most problems are solved faster directly. When a chargeback is opened, we pause any refund already in progress for that order, even one that was approved, so that you are not refunded twice.

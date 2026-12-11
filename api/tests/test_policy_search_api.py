@@ -1,13 +1,16 @@
 """Unit tests for policy search input validation. No database needed: bad input is
 rejected before the search runs."""
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg_pool import AsyncConnectionPool
 
 from app.config import Settings
+from app.llm.embeddings import EmbeddingError
 from app.main import create_app
-from app.rag.search import MAX_K, MAX_QUERY_CHARS, search_policies
+from app.rag import routes
+from app.rag.search import MAX_K, MAX_QUERY_CHARS, PolicyHit, search_policies
 from app.rag.vectors import is_zero_vector, to_pgvector
 
 # A port nothing listens on, so connections are refused immediately.
@@ -45,7 +48,37 @@ def test_search_reports_503_when_database_is_unreachable(client: TestClient) -> 
         response = client.get("/policies/search", params={"q": "refund"})
 
     assert response.status_code == 503
-    assert response.json() == {"detail": "policy search is unavailable"}
+    assert response.json() == {
+        "detail": "policy search is unavailable: the database is unreachable"
+    }
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (EmbeddingError("embedding request failed: Timeout"), "the embedding service failed"),
+        (
+            psycopg.errors.UndefinedTable("no policy_chunks"),
+            "the policy index could not be queried",
+        ),
+        (
+            psycopg.errors.DataException("different vector dimensions"),
+            "the policy index could not be queried",
+        ),
+    ],
+)
+def test_search_failures_become_503_with_a_reason(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, error: Exception, reason: str
+) -> None:
+    async def failing_search(*args: object, **kwargs: object) -> list[PolicyHit]:
+        raise error
+
+    monkeypatch.setattr(routes, "search_policies", failing_search)
+    client.app.state.pool = None  # type: ignore[attr-defined]  # lifespan not started
+    response = client.get("/policies/search", params={"q": "refund"})
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": f"policy search is unavailable: {reason}"}
 
 
 @pytest.mark.asyncio

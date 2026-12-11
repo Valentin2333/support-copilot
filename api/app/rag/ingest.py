@@ -95,6 +95,15 @@ SET doc_slug = EXCLUDED.doc_slug,
     updated_at = now()
 """
 
+# Reading order can change without the text changing (a section was added above).
+# Positions are refreshed for every model in one statement; nothing is re-embedded.
+UPDATE_POSITIONS = """
+UPDATE policy_chunks AS c
+SET position = v.position, updated_at = now()
+FROM unnest(%s::text[], %s::integer[]) AS v (id, position)
+WHERE c.id = v.id AND c.position <> v.position
+"""
+
 
 async def ingest_policies(
     conn: psycopg.AsyncConnection,
@@ -132,6 +141,10 @@ async def ingest_policies(
                     for chunk, vector in zip(changed, vectors, strict=True)
                 ],
             )
+        await conn.execute(
+            UPDATE_POSITIONS,
+            ([chunk.chunk_id for chunk in chunks], [chunk.position for chunk in chunks]),
+        )
 
     return IngestReport(
         embedding_model=embedding_model,
@@ -146,7 +159,11 @@ async def ingest_policies(
 async def _delete_removed(
     conn: psycopg.AsyncConnection, documents: list[SourceDocument], chunks: list[Chunk]
 ) -> int:
-    """Delete chunks (for every model) and documents that are no longer in the files."""
+    """Delete chunks and documents that are no longer in the files.
+
+    This is deliberately not limited to the active model: a chunk removed from the
+    policies must not stay searchable under any model.
+    """
     chunk_ids = [chunk.chunk_id for chunk in chunks]
     cursor = await conn.execute("DELETE FROM policy_chunks WHERE NOT (id = ANY(%s))", (chunk_ids,))
     deleted_chunks = cursor.rowcount

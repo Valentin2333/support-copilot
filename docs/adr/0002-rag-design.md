@@ -9,6 +9,10 @@ The agent (milestone 3) has to answer customers from the store's own policies an
 
 ## Decision
 
+### Every money-related chunk states the approval rule
+
+Each chunk is retrieved and quoted on its own, so a rule written once at the top of a document does not protect a later section. Every section that mentions refunds, store credit, replacements or repairs at no cost, discounts or price adjustments says in its own text that a member of the support team reviews and approves it, and that nothing is promised before that review. A unit test enforces this with a keyword check over all seed chunks. This is not the safety boundary (approval is enforced by application code in milestone 3); it keeps the retrieved evidence from contradicting that code.
+
 ### Chunking: by heading, at most 800 characters
 
 `app/rag/chunking.py` splits each document on its headings. Each section keeps its heading path, for example `Refund policy > How you get your money back`. The section body is split into blocks (paragraphs, lists, tables), and the blocks are packed into chunks of at most 800 characters, which is roughly 150 to 200 tokens. A chunk never crosses a section boundary. A block that is too long on its own is split between lines (lists, tables) or between sentences (paragraphs); only a single sentence over the limit would be cut between words. When a section needs more than one chunk, the next chunk repeats the previous chunk's last sentence if it is at most 200 characters.
@@ -35,7 +39,8 @@ Migration `0002_policy_chunks.sql` creates `policy_documents` and `policy_chunks
 
 - Different models produce different dimensions (the mock uses 2048, `text-embedding-3-small` uses 1536). One column can hold both, so switching models needs no migration.
 - Vectors from different models live in different spaces, so comparing them is meaningless; with different dimensions pgvector refuses outright. Search therefore always filters on `embedding_model = <active model>`.
-- Because the model is part of the key, a mock-mode test run does not overwrite real-model vectors in a developer's database. An integration test stores a 3-dimensional "model" next to the 2048-dimensional mock and checks that search still works.
+- Because the model is part of the key, ingesting with one model never replaces another model's vector for a chunk that still exists. An integration test stores a 3-dimensional "model" next to the 2048-dimensional mock and checks that search still works.
+- Deletion is deliberately *not* per model: when a chunk or document disappears from the files, its rows are deleted for every model, so a removed policy can never be found again under any model. The cost: a mock-mode run against a database that also holds real-model vectors deletes the real vectors of removed chunks too (correctly), and the integration test that temporarily removes a document deletes them for that document. The next ingest with the real model (every container start) re-creates them. Likewise, a chunk whose text changed is re-embedded only for the model of that run; another model's row keeps the old text and hash until that model is ingested again.
 
 ### Exact search, no HNSW index (yet)
 
@@ -52,7 +57,7 @@ Two things to know then. pgvector can only index a column with a fixed dimension
 
 `app/llm/embeddings.py` exposes `embed_texts(texts)`.
 
-- **Real mode** (`LLM_MOCK=false`) calls LiteLLM's `aembedding` with `EMBEDDING_MODEL` (default `openrouter/openai/text-embedding-3-small`) and `OPENROUTER_API_KEY`, in batches of 64. LiteLLM is imported only in this path, so mock mode, the tests and CI never load it.
+- **Real mode** (`LLM_MOCK=false`) calls LiteLLM's `aembedding` with `EMBEDDING_MODEL` (default `openrouter/openai/text-embedding-3-small`) and `OPENROUTER_API_KEY`, in batches of 64. Every response is validated: a missing result list, a wrong count, a missing or empty `embedding`, non-numeric or non-finite values and mixed dimensions (within or across batches) all raise `EmbeddingError`, as does any provider exception (the message carries only the exception type, because provider messages can echo request details). LiteLLM is imported only in this path, so mock mode never loads it; one test module imports it and replaces `aembedding` with a fake to check batching, ordering and error wrapping without a key or network.
 - **Mock mode** (`LLM_MOCK=true`, the default) builds a 2048-dimensional feature-hashing vector. The text is lowercased, split into words, stopwords are dropped and a light stemmer maps `refunded` and `refunds` to `refund`. Each word and each word pair (at half weight) adds to one dimension chosen by a blake2b hash, with a hash-chosen sign, and the vector is normalized to length 1. blake2b is used because Python's `hash()` changes between processes, and stored vectors must match query vectors computed later.
 
 Mock retrieval is **lexical, not semantic**: texts are similar when they share words. "I want my money back" finds the refund policy because the policy says "money back", not because the mock understands refunds. It has no synonyms ("broken" does not match "damaged"), no IDF (a common word like "order" counts as much as a rare one), and long chunks score lower because their weight is spread over more words. During development, "my mug arrived broken" ranked the product FAQ (which mentions mugs) above the damaged-items policy. Mock-mode tests prove the plumbing: chunking, storage, the SQL, ordering, citations and idempotency. They do not prove retrieval quality; that needs real embeddings and the eval suite (milestone 5).
@@ -64,7 +69,8 @@ Mock retrieval is **lexical, not semantic**: texts are similar when they share w
 1. reads and chunks every `*.md` file in `api/seed/policies/`;
 2. deletes chunks, for every model, whose ID no longer exists, and documents whose file is gone;
 3. compares each chunk's `content_hash` (sha256 of the exact embedded text) with the stored hash for the active model, and embeds only new or changed chunks;
-4. upserts those chunks.
+4. upserts those chunks;
+5. refreshes `position` (reading order) for every chunk and model in one `UPDATE`. Adding a section above a chunk changes its position but not its ID or text, so it is not re-embedded.
 
 Everything runs in one transaction under a PostgreSQL advisory lock, so two containers starting together cannot interleave. Re-running with unchanged files embeds nothing, which matters once embeddings cost money. If embedding fails (for example, real mode without a key), the entrypoint fails and the container does not start with an empty or half-updated index.
 
@@ -75,8 +81,8 @@ Everything runs in one transaction under a PostgreSQL advisory lock, so two cont
 
 ## Consequences
 
-- The agent gets a typed tool: `search_policies(pool, query, k=4) -> list[PolicyHit]`, where each hit has `chunk_id`, `doc_slug`, `doc_title`, `heading`, `content` and `score`. `GET /policies/search?q=...&k=...` exposes the same search (q: 1 to 500 characters, not blank; k: 1 to 10).
+- The agent gets a typed tool: `search_policies(pool, query, k=4) -> list[PolicyHit]`, where each hit has `chunk_id`, `doc_slug`, `doc_title`, `heading`, `content` and `score`. `GET /policies/search?q=...&k=...` exposes the same search (q: 1 to 500 characters, not blank; k: 1 to 10). Failures return 503 with a short reason: the embedding service failed, the database is unreachable, or the policy index could not be queried (any other database error, such as missing migrations); details go to the log, not the client.
 - Switching to real embeddings means setting `LLM_MOCK=false` and `OPENROUTER_API_KEY`; the next start embeds the whole corpus once for that model (72 short texts).
 - The database holds one set of vectors per model; vectors for models no longer in use stay until deleted by hand.
-- Integration tests ingest into the same database as local development, and one test temporarily edits the corpus and restores it in a `finally` block.
+- Integration tests ingest into the same database as local development. Two tests temporarily edit the corpus and restore it in a `finally` block. The one that removes a document deletes its vectors for every model; vectors of models other than the mock come back on their next ingest (see the schema section).
 - Embedding calls are not yet logged with tokens, cost and latency; that arrives with the LLM call log (observability milestone).

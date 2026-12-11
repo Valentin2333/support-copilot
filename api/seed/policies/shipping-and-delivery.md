@@ -23,7 +23,7 @@ Standard shipping is free on EU orders over 75 EUR. Express shipping is never fr
 
 ## Customs and import duties
 
-Orders to the EU never have extra customs charges. For the United Kingdom, Switzerland and Norway, orders up to 135 GBP or the local equivalent are shipped with duties and taxes prepaid. For larger orders, and for all orders to the United States and Canada, the courier may collect import duties and taxes on delivery. These charges are set by local authorities and are not refunded if you refuse the parcel.
+Orders to the EU never have extra customs charges. For the United Kingdom, Switzerland and Norway, orders up to 135 GBP or the local equivalent are shipped with duties and taxes prepaid. For larger orders, and for all orders to the United States and Canada, the courier may collect import duties and taxes on delivery. These charges are set by local authorities and are not refunded if you refuse the parcel; our team cannot approve an exception.
 
 ## Tracking your order
 
@@ -37,11 +37,11 @@ If your package is late, first check the tracking link: most delays are a day or
 - the expected delivery date has passed by more than 3 business days;
 - tracking says delivered, but you cannot find the parcel.
 
-We will open an investigation with the courier, which usually takes 5 to 10 business days. We cannot speed up a parcel that is already with the courier, and we do not refund shipping costs for delays caused by the courier, weather or strikes.
+We will open an investigation with the courier, which usually takes 5 to 10 business days. We cannot speed up a parcel that is already with the courier, and we do not refund shipping costs for delays caused by the courier, weather or strikes. Any compensation for a delay is a goodwill decision that a team member must approve; our assistants cannot promise it.
 
 ## Lost packages
 
-A package is considered lost when the courier confirms it, or when it has not arrived 15 business days after the expected delivery date. We will then send a free replacement or, if the item is sold out, offer a refund, which follows the normal approval process in the refund policy. If tracking shows the parcel was delivered, we may ask you to check with neighbours and to sign a short declaration before we replace it.
+A package is considered lost when the courier confirms it, or when it has not arrived 15 business days after the expected delivery date. A member of our support team then reviews the case and, if they approve it, arranges a replacement at no cost or, if the item is sold out, a refund. Nothing is promised before that review. If tracking shows the parcel was delivered, we may ask you to check with neighbours and to sign a short declaration before a replacement can be approved.
 
 ## Wrong or incomplete address
 

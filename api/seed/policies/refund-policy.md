@@ -1,10 +1,10 @@
 # Refund policy
 
-Quillmoss Supply Co. is a small online store for linen clothing, wool throws and stoneware for the home. This page explains when you can get your money back, how long it takes and what we need from you. It applies to orders placed on quillmoss.example from 1 March 2026.
+Quillmoss Supply Co. is a small online store for linen clothing, wool throws and stoneware for the home. This page explains when you can get your money back, how long it takes and what we need from you. It applies to orders placed on quillmoss.example from 1 March 2026. Every refund is reviewed and approved by a member of our support team before it is issued.
 
 ## When you can get a refund
 
-You can ask for a refund within 30 days of the delivery date shown in your tracking information. To qualify, the item must be:
+You can ask for a refund within 30 days of the delivery date shown in your tracking information. Asking starts a review; a refund is only confirmed once a member of our support team has approved it. To qualify, the item must be:
 
 - unused, unwashed and in its original condition, with all tags attached;
 - returned in its original packaging, or packaging that protects it just as well;
@@ -14,7 +14,7 @@ If you simply changed your mind, that is fine. You do not need to give us a reas
 
 ## Items that cannot be refunded
 
-Some items cannot be refunded unless they arrived damaged or faulty:
+Some items cannot be refunded unless they arrived damaged or faulty, and even then the refund is approved by our support team after review:
 
 - gift cards and e-gift cards;
 - items marked "Final sale" on the product page, including everything in the Archive Sale;
@@ -44,12 +44,12 @@ You will get an email when the refund is issued. If you have not seen the money 
 
 ## Partial refunds
 
-We may issue a partial refund when an item comes back used, washed, without tags or with missing parts. The deduction is never more than 50 percent of the item price, and we always explain it with photos before the refund is issued. You can choose to have the item sent back to you instead, at no cost.
+We may issue a partial refund when an item comes back used, washed, without tags or with missing parts. The deduction is never more than 50 percent of the item price, and we always explain it with photos before the refund is issued. Every partial refund is approved by a member of our support team. You can choose to have the item sent back to you instead, at no cost.
 
 ## Shipping costs and refunds
 
-Original shipping costs are refunded only if the whole order is returned because we made a mistake: the wrong item, a damaged item or a faulty item. Return shipping is free within the EU when you use our prepaid return label. If you use your own courier, the cost is yours and we recommend a tracked service.
+Original shipping costs are refunded only if the whole order is returned because we made a mistake: the wrong item, a damaged item or a faulty item. As with every refund, a team member approves it after reviewing the return. Return shipping is free within the EU when you use our prepaid return label. If you use your own courier, the cost is yours and we recommend a tracked service.
 
 ## Refunds for orders paid with a discount
 
-If you paid with a discount code, we refund the amount you actually paid for the item, not its full price. If you return part of an order and the remaining items no longer meet the minimum spend of the code, we deduct the discount that no longer applies from your refund.
+If you paid with a discount code, we refund the amount you actually paid for the item, not its full price. If you return part of an order and the remaining items no longer meet the minimum spend of the code, we deduct the discount that no longer applies from your refund. A team member reviews and approves the final amount.

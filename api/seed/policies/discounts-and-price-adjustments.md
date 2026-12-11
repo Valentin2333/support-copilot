@@ -1,10 +1,10 @@
 # Discounts, promo codes and price adjustments
 
-This page explains how promo codes work, what happens when a price drops after you order, and who can offer a discount.
+This page explains how promo codes work, what happens when a price drops after you order, and who can offer a discount. Every discount, credit or price adjustment outside a published promotion is reviewed and approved by a member of our support team.
 
 ## Using a promo code
 
-Enter your code in the "Discount code" field at checkout, before you pay. Codes cannot be added after an order has been placed.
+Enter your code in the "Discount code" field at checkout, before you pay. Codes cannot be added after an order has been placed; a discount on an order that has already been paid counts as a price adjustment and needs approval from a member of our support team.
 
 - Only one code can be used per order.
 - Codes cannot be combined with Archive Sale prices or used to buy gift cards.
@@ -33,4 +33,4 @@ When something has gone wrong on our side, such as a long delay or a mistake in 
 
 ## Discounts on returned orders
 
-If you return part of an order that used a discount code, we refund the amount you actually paid. If the remaining items fall below the minimum spend for the code, the discount that no longer applies is deducted from your refund.
+If you return part of an order that used a discount code, the refund is based on the amount you actually paid. If the remaining items fall below the minimum spend for the code, the discount that no longer applies is deducted. A member of our support team reviews and approves the final amount before any refund is issued.

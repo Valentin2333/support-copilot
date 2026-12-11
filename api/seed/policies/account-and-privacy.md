@@ -18,7 +18,7 @@ Our team will never ask for your password. For security, we cannot change the em
 
 We collect what we need to deliver your order and support you: your name, email address, delivery and billing addresses, phone number for the courier, order history and the messages you send us. Payment details are handled by our payment provider and never stored by us.
 
-Messages you send to customer support may be processed by automated tools that help our team sort and answer them. These tools only see the content of your message and your order details, and a person reviews any decision about refunds, discounts or account changes.
+Messages you send to customer support may be processed by automated tools that help our team sort and answer them. These tools only see the content of your message and your order details, and any refund, discount or account change is reviewed and approved by a member of our team, never decided by these tools.
 
 ## How long we keep your data
 

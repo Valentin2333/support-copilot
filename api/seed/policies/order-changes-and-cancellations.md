@@ -10,7 +10,7 @@ After the order is packed, we cannot change it. You can still return or exchange
 
 ## Adding items to an order
 
-We cannot add items to an order that has already been paid. Please place a second order. If both orders are placed within 1 hour and ship to the same address, we combine them in one parcel and refund the second shipping fee once a team member has checked that the orders were combined.
+We cannot add items to an order that has already been paid. Please place a second order. If both orders are placed within 1 hour and ship to the same address, we combine them in one parcel. A refund of the second shipping fee is reviewed and approved by a team member after they have checked that the orders were combined.
 
 ## Changing the delivery address
 
@@ -20,14 +20,14 @@ For security reasons, we do not change the delivery address to a different count
 
 ## Cancelling an order
 
-You can cancel an order free of charge until it is packed, usually within 1 hour of ordering. Use the "Cancel order" link in your confirmation email. Your payment is voided or refunded in full, without needing to return anything.
+You can cancel an order until it is packed, usually within 1 hour of ordering, using the "Cancel order" link in your confirmation email. There is no cancellation fee. A member of our support team checks that the order has not been packed and approves the cancellation; after that approval your payment is voided or refunded, and you do not need to return anything. Our assistants cannot confirm a cancellation or a refund before that check.
 
 If the order has already been packed or shipped, we cannot cancel it. Refuse the delivery or return the parcel once it arrives, and the standard refund policy applies.
 
 ## Cancelled by us
 
-Occasionally we have to cancel an order, for example when an item turns out to be out of stock or a payment check fails. We will email you the reason and refund the full amount, including shipping, within 2 business days. We do not charge any fee when we cancel.
+Occasionally we have to cancel an order, for example when an item turns out to be out of stock or a payment check fails. We will email you the reason. The refund for a cancelled order, including shipping, is reviewed and approved by a member of our support team and usually issued within 2 business days. We do not charge any fee when we cancel.
 
 ## Pre-orders
 
-Pre-order items show an expected shipping month on the product page. You can cancel a pre-order at any time before it ships. If the date moves by more than 4 weeks, we email you and you can cancel with a full refund or keep your place in the queue.
+Pre-order items show an expected shipping month on the product page. You can cancel a pre-order at any time before it ships. If the date moves by more than 4 weeks, we email you and you can ask to cancel or keep your place in the queue. A pre-order cancellation and its refund are approved by a member of our support team, who confirms the amount after checking the order.

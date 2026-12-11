@@ -122,3 +122,33 @@ def test_vectors_from_response_orders_by_index() -> None:
 def test_vectors_from_response_rejects_a_wrong_count() -> None:
     with pytest.raises(EmbeddingError, match="expected 2"):
         vectors_from_response([{"index": 0, "embedding": [1.0]}], expected_count=2)
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        (None, "no list"),
+        ([{"index": 0}], "missing or empty"),
+        ([{"index": 0, "embedding": []}], "missing or empty"),
+        ([{"index": 0, "embedding": ["a"]}], "non-numeric"),
+        ([{"index": 0, "embedding": [float("nan")]}], "NaN"),
+        ([{"index": "0", "embedding": [1.0]}], "non-integer index"),
+        ([42], "unexpected embedding result type"),
+    ],
+)
+def test_malformed_provider_responses_raise_embedding_error(data: object, message: str) -> None:
+    with pytest.raises(EmbeddingError, match=message):
+        vectors_from_response(data, expected_count=1)
+
+
+def test_mixed_dimensions_raise_embedding_error() -> None:
+    data = [{"index": 0, "embedding": [1.0, 0.0]}, {"index": 1, "embedding": [1.0]}]
+
+    with pytest.raises(EmbeddingError, match="mixed dimensions"):
+        vectors_from_response(data, expected_count=2)
+
+
+def test_missing_index_keeps_provider_order() -> None:
+    data = [{"embedding": [1.0]}, {"embedding": [2.0]}]
+
+    assert vectors_from_response(data, expected_count=2) == [[1.0], [2.0]]

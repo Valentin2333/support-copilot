@@ -160,6 +160,49 @@ def test_reingest_embeds_changed_chunks_and_deletes_removed_ones(
     assert restored.chunks == ingested.chunks
 
 
+def stored_positions(database_url: str, doc_slug: str) -> dict[str, int]:
+    with psycopg.connect(database_url) as conn:
+        rows = conn.execute(
+            "SELECT id, position FROM policy_chunks WHERE doc_slug = %s AND embedding_model = %s",
+            (doc_slug, MOCK_EMBEDDING_MODEL),
+        ).fetchall()
+    return {str(row[0]): int(row[1]) for row in rows}
+
+
+def test_inserted_section_embeds_one_chunk_and_refreshes_positions(
+    ingested: IngestReport, mock_settings: Settings, tmp_path: Path
+) -> None:
+    """IDs stay put when a section is added above them; their positions move by one."""
+    shutil.copytree(SEED_DIR, tmp_path, dirs_exist_ok=True)
+    refund = tmp_path / "refund-policy.md"
+    refund.write_text(
+        refund.read_text(encoding="utf-8").replace(
+            "## When you can get a refund",
+            "## Holiday hours\n\nOur team answers within 2 business days.\n\n"
+            "## When you can get a refund",
+        ),
+        encoding="utf-8",
+    )
+    before = stored_positions(mock_settings.database_url, "refund-policy")
+
+    embedder = CountingEmbedder(mock_settings)
+    try:
+        report = asyncio.run(ingest(mock_settings.database_url, embedder, tmp_path))
+        after = stored_positions(mock_settings.database_url, "refund-policy")
+    finally:
+        asyncio.run(ingest(mock_settings.database_url, CountingEmbedder(mock_settings)))
+    restored = stored_positions(mock_settings.database_url, "refund-policy")
+
+    assert report.embedded == embedder.texts_embedded == 1
+    assert after.pop("refund-policy#holiday-hours") == 2
+    assert set(after) == set(before)
+    assert after == {
+        chunk_id: position + 1 if position >= 2 else position
+        for chunk_id, position in before.items()
+    }
+    assert restored == before
+
+
 def test_embeddings_of_another_model_coexist_and_are_not_searched(
     ingested: IngestReport, mock_settings: Settings
 ) -> None:

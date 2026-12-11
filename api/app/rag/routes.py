@@ -40,11 +40,22 @@ async def search_policies_endpoint(
     settings: Settings = request.app.state.settings
     try:
         hits = await search_policies(request.app.state.pool, q, k, settings=settings)
-    except (PoolTimeout, psycopg.OperationalError, EmbeddingError) as error:
-        logger.warning("Policy search unavailable: %s", error)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="policy search is unavailable"
-        ) from error
+    except EmbeddingError as error:
+        raise search_unavailable("the embedding service failed", error) from error
+    except (PoolTimeout, psycopg.OperationalError) as error:
+        raise search_unavailable("the database is unreachable", error) from error
+    except psycopg.Error as error:
+        # For example a missing table (migrations not applied) or a vector that does
+        # not fit the stored ones. Logged in full; the client gets a short reason.
+        raise search_unavailable("the policy index could not be queried", error) from error
     return PolicySearchResponse(
         query=q, embedding_model=active_embedding_model(settings), hits=hits
+    )
+
+
+def search_unavailable(reason: str, error: Exception) -> HTTPException:
+    logger.warning("Policy search unavailable (%s): %r", reason, error)
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail=f"policy search is unavailable: {reason}",
     )
