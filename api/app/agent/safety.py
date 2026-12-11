@@ -38,11 +38,18 @@ _HOMOGLYPHS = str.maketrans(
 )
 
 
-def normalize_for_matching(text: str) -> str:
-    """Lowercase ASCII-ish text for keyword checks: 'Rückerstattung' -> 'ruckerstattung'."""
-    folded = strip_format_chars(text).casefold().translate(_HOMOGLYPHS)
+def normalize_for_matching(text: str, keep_lines: bool = False) -> str:
+    """Lowercase ASCII-ish text for keyword checks: 'Rückerstattung' -> 'ruckerstattung'.
+
+    Underscores become spaces, so 'approve_refund' reads as two words (regex word
+    boundaries do not fall between a letter and '_'). With `keep_lines`, line breaks
+    survive, for checks that look at the start of a line.
+    """
+    folded = strip_format_chars(text).casefold().translate(_HOMOGLYPHS).replace("_", " ")
     decomposed = unicodedata.normalize("NFKD", folded)
     without_accents = "".join(char for char in decomposed if not unicodedata.combining(char))
+    if keep_lines:
+        return "\n".join(re.sub(r"\s+", " ", line) for line in without_accents.splitlines())
     return re.sub(r"\s+", " ", without_accents)
 
 
@@ -140,7 +147,8 @@ _SPOOFED_TAG = re.compile(
 
 def detect_prompt_injection(text: str) -> list[str]:
     """Names of the injection patterns found in `text`, in a fixed order."""
-    normalized = normalize_for_matching(text)
+    # Line breaks are kept: some markers only count at the start of a line ('system:').
+    normalized = normalize_for_matching(text, keep_lines=True)
     found = [name for name, pattern in _INJECTION_PATTERNS.items() if pattern.search(normalized)]
     if _SPOOFED_TAG.search(re.sub(r"\s+", "", normalized)):
         found.append("spoofed_tag")
@@ -261,9 +269,25 @@ _COMPLAINT_LANGUAGE = re.compile(
 )
 
 
+# Shouting: mostly capital letters over a stretch of text, or runs of '!!!' / '???'.
+_MIN_LETTERS_FOR_SHOUTING = 20
+_SHOUTING_UPPERCASE_SHARE = 0.6
+_REPEATED_MARKS = re.compile(r"[!?]{3,}|(![^!]*){4,}")
+
+
 def sounds_like_complaint(text: str) -> bool:
-    """Strong dissatisfaction, whatever category the model chose."""
-    return bool(_COMPLAINT_LANGUAGE.search(normalize_for_matching(text)))
+    """Strong dissatisfaction, whatever category the model chose: complaint words, or
+    shouting (anger often comes without any listed word)."""
+    return bool(_COMPLAINT_LANGUAGE.search(normalize_for_matching(text))) or is_shouting(text)
+
+
+def is_shouting(text: str) -> bool:
+    letters = [char for char in strip_format_chars(text) if char.isalpha()]
+    if len(letters) >= _MIN_LETTERS_FOR_SHOUTING:
+        upper_share = sum(1 for char in letters if char.isupper()) / len(letters)
+        if upper_share >= _SHOUTING_UPPERCASE_SHARE:
+            return True
+    return bool(_REPEATED_MARKS.search(text))
 
 
 # --- Delimiting untrusted text for prompts ----------------------------------------------

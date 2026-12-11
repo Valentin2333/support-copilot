@@ -250,7 +250,8 @@ def test_money_in_ticket_overrides_a_confident_safe_classification() -> None:
         SAFE, confidence=0.99, ticket_text="Where is my parcel? Otherwise I want a refund."
     )
 
-    assert approval_reasons(gate) == ["money_in_ticket"]
+    # "Otherwise I want a refund." is also outside what a status reply answers.
+    assert approval_reasons(gate) == ["unrecognized_request", "money_in_ticket"]
 
 
 def test_threshold_is_inclusive() -> None:

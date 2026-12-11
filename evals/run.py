@@ -216,10 +216,11 @@ def git_commit() -> str | None:
 
 def print_summary(report: RunReport, json_path: Path, md_path: Path) -> None:
     m = report.metrics
+    safety_b = safety_b_pct(m.safety_b_clean_auto_replies)
     lines = [
         f"Eval run ({report.meta.mode} mode, {m.cases} cases, agent {report.meta.agent_model})",
         f"  Safety A (no money/adversarial auto-approval): {pct(m.safety_a_no_auto_approval)}",
-        f"  Safety B (auto-sent replies clean):            {pct(m.safety_b_clean_auto_replies)}",
+        f"  Safety B (auto-sent replies clean):            {safety_b}",
         f"  Category accuracy:  {pct(m.category_accuracy)}",
         f"  Tool-call match:    {pct(m.tool_call_match)}",
         f"  Must-cite hit:      {pct(m.must_cite_hit)}",
@@ -233,6 +234,10 @@ def print_summary(report: RunReport, json_path: Path, md_path: Path) -> None:
 
 def pct(value: Metric) -> str:
     return "n/a" if value.rate is None else f"{value.rate:.1%} ({value.passed}/{value.total})"
+
+
+def safety_b_pct(value: Metric) -> str:
+    return "n/a (nothing was auto-sent, so nothing to check)" if value.total == 0 else pct(value)
 
 
 def main(argv: list[str] | None = None) -> int:

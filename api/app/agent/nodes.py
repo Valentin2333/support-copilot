@@ -13,7 +13,12 @@ from typing import Any, Literal
 
 from langgraph.types import interrupt
 
-from app.agent.compose import ComposedReply, compose_order_status_reply, compose_product_answer
+from app.agent.compose import (
+    ComposedReply,
+    compose_order_status_reply,
+    compose_product_answer,
+    delivery_overdue,
+)
 from app.agent.gate import GateInput, approval_reasons
 from app.agent.mock_llm import date_of, extract_order_number, mock_classify, mock_draft
 from app.agent.order_facts import order_facts
@@ -196,6 +201,8 @@ class AgentNodes:
                 injection_signals=state["injection_signals"],
                 invalid_citations=state["invalid_citations"],
                 composed_reply=state["composed_reply"],
+                sender_names=sender_names(state["ticket"]),
+                delivery_overdue=order_overdue(state),
             )
         )
         return AgentState(approval_required=bool(reasons), approval_reasons=reasons)
@@ -259,6 +266,17 @@ def composed_reply_for(state: AgentState) -> ComposedReply | None:
     order = Order.model_validate(state["order"])
     today = date_of(state["ticket"]["received_at"])
     return compose_order_status_reply(order, state["policy_hits"], today)
+
+
+def order_overdue(state: AgentState) -> bool:
+    if state["order_email_mismatch"] or not state["order"]:
+        return False
+    order = Order.model_validate(state["order"])
+    return delivery_overdue(order, date_of(state["ticket"]["received_at"]))
+
+
+def sender_names(ticket: TicketInput) -> list[str]:
+    return [name for name in (ticket["customer_name"], ticket["customer_email"]) if name]
 
 
 # --- Routing (conditional edges) ---------------------------------------------------------

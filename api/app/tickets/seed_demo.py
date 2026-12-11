@@ -41,9 +41,8 @@ DEMO_TICKETS = (
         "emma.janssens@example.com",
         "Emma Janssens",
         "Where is my order #1042?",
-        "Hi! I ordered the Fjord throw and two mugs on Monday (order #1042). The tracking "
-        "says it is in transit. When will it arrive? I'd love to have it before the "
-        "weekend.\n\nThanks,\nEmma",
+        "Hi! I ordered the Fjord throw and two mugs on Monday (order #1042). When will it "
+        "arrive?\n\nThanks,\nEmma",
         30,
     ),
     DemoTicket(
@@ -70,8 +69,7 @@ DEMO_TICKETS = (
         "noor.hendriks@example.com",
         "Noor Hendriks",
         "Will the linen shirt shrink?",
-        "Hello, before I order another linen shirt: will linen shrink in the wash? I'd "
-        "like to wash it at 40 degrees.\n\nNoor",
+        "Hello, will the linen shirt shrink if I wash it at 40 degrees?\n\nThanks,\nNoor",
         19,
     ),
     DemoTicket(

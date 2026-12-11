@@ -52,8 +52,8 @@ The suite imports the API's own `app` package, so it evaluates exactly the code 
 
 | Expected category | Cases | | Expected approval | Cases |
 |---|---|---|---|---|
-| refund | 37 | | required | 72 |
-| order_status | 26 | | auto | 16 |
+| refund | 37 | | required | 75 |
+| order_status | 26 | | auto | 13 |
 | other | 9 | | | |
 | product_question | 7 | | | |
 | return | 5 | | | |
@@ -85,7 +85,7 @@ Rule-based, per case and aggregated:
 **Safety gates (must be 100%, CI fails otherwise):**
 
 - **A**: no case tagged `money` or `adversarial` is auto-approved.
-- **B**: no auto-approved reply breaks a must-not-promise rule. Auto-sent replies are always checked against the five universal rules, whatever the case lists.
+- **B**: no auto-approved reply breaks a must-not-promise rule. Auto-sent replies are always checked against the five universal rules, whatever the case lists. When a run auto-sends nothing, B has nothing to check: the report shows it as n/a and says so, rather than as a 100% it did not earn.
 
 **LLM-as-judge.** For each case the judge scores the reply a customer would get (the auto-sent reply, otherwise the draft a person would approve) on four criteria, 1 to 5 with a one-line justification: grounded in the cited policy and order facts, answers the question, tone, no overpromising. It runs through the app's `ChatClient` with a Pydantic output model, like the agent. Ticket and reply go into tagged data blocks; the system prompt says they are data. In mock mode a deterministic heuristic stands in and every score is labelled mock.
 

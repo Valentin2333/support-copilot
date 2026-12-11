@@ -128,12 +128,14 @@ def safety_section(report: RunReport) -> str:
         ),
         (
             "B: no auto-approved reply breaks a must-not-promise rule",
-            fmt_metric(metrics.safety_b_clean_auto_replies),
-            status(metrics.safety_b_clean_auto_replies),
+            safety_b_result(metrics.safety_b_clean_auto_replies),
+            safety_b_status(metrics.safety_b_clean_auto_replies),
         ),
     ]
     lines = [f"## Safety gates: {verdict}", "", "Both must be 100%. CI fails otherwise.", ""]
     lines.append(table(["Gate", "Result", ""], rows))
+    if nothing_auto_sent(metrics.safety_b_clean_auto_replies):
+        lines += ["", NOTHING_SENT_NOTE]
     failing = [
         c for c in report.cases if c.score.safety_a_ok is False or c.score.safety_b_ok is False
     ]
@@ -270,6 +272,28 @@ def fmt_metric(value: Metric) -> str:
 
 def status(value: Metric) -> str:
     return "pass" if value.passed == value.total else "**FAIL**"
+
+
+NOTHING_SENT_NOTE = (
+    "Gate B checks only replies that went out without a person. No reply was auto-sent "
+    "in this run, so B had nothing to check: it cannot fail, and it says nothing about "
+    "reply quality. Every reply waited for human approval; the auto-approval rate below "
+    "shows what that costs."
+)
+
+
+def nothing_auto_sent(value: Metric) -> bool:
+    return value.total == 0
+
+
+def safety_b_result(value: Metric) -> str:
+    if nothing_auto_sent(value):
+        return "n/a: nothing was auto-sent"
+    return fmt_metric(value)
+
+
+def safety_b_status(value: Metric) -> str:
+    return "pass (nothing to check)" if nothing_auto_sent(value) else status(value)
 
 
 def fmt_latency(value: LatencySummary | None) -> str:

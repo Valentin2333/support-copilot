@@ -9,14 +9,14 @@ cases, this module builds the reply itself from material we control:
 - product question: the verbatim text of one retrieved chunk of the product FAQ.
 
 Each composer returns None when it cannot answer from that material alone (a cancelled
-or refunded order, a lost parcel, no FAQ chunk the model also chose...). The ticket then
+or refunded order, a lost or overdue parcel, no FAQ chunk the model also chose...). The ticket then
 waits for a person, who sees the model's draft.
 """
 
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from app.agent.order_facts import order_status_sentence
 from app.agent.schemas import PolicyHitRecord
@@ -31,6 +31,10 @@ SIGN_OFF = "\n\nWarm regards,\nThe Quillmoss Supply Co. support team"
 # Order situations that involve money or a decision, which code must not answer alone.
 _FINANCIAL_STATUSES_TO_COMPOSE = frozenset({"paid"})
 _SHIPMENT_STATUSES_NOT_TO_COMPOSE = frozenset({"failure"})
+# A parcel this many days past its estimated delivery needs a person (an investigation,
+# maybe a replacement), not a "running late" template.
+OVERDUE_GRACE_DAYS = 2
+_REACHED_THE_CUSTOMER = frozenset({"delivered", "attempted_delivery", "ready_for_pickup"})
 # A first name from the order is used only if it is a plain name.
 # Letters, with single hyphens or apostrophes between them: 'Anne-Marie', "O'Neill".
 _PLAIN_NAME = re.compile(r"[^\W\d_](?:['-]?[^\W\d_]){0,29}")
@@ -52,6 +56,8 @@ def compose_order_status_reply(
         return None
     if any(f.shipment_status in _SHIPMENT_STATUSES_NOT_TO_COMPOSE for f in order.fulfillments):
         return None
+    if delivery_overdue(order, today):
+        return None
     shipping = next((hit for hit in policy_hits if hit["doc_slug"] == SHIPPING_POLICY_SLUG), None)
     if shipping is None:
         return None
@@ -59,6 +65,19 @@ def compose_order_status_reply(
     return ComposedReply(
         text=f"{greeting(order.customer.first_name)}\n\n{body}{SIGN_OFF}",
         citations=[shipping],
+    )
+
+
+def delivery_overdue(order: Order, today: date) -> bool:
+    """True when a shipment still on its way is more than OVERDUE_GRACE_DAYS past its
+    estimated delivery date. A parcel that reached the customer's door or pickup point
+    (delivered, attempted, ready for pickup) is not overdue, whatever the estimate said."""
+    deadline = today - timedelta(days=OVERDUE_GRACE_DAYS)
+    return any(
+        fulfillment.estimated_delivery_at is not None
+        and fulfillment.estimated_delivery_at < deadline
+        and fulfillment.shipment_status not in _REACHED_THE_CUSTOMER
+        for fulfillment in order.fulfillments
     )
 
 

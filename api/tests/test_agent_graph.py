@@ -56,7 +56,7 @@ def ticket(
 
 
 ORDER_STATUS = ticket(
-    "Where is my order #1042?", "Hi, when will order #1042 arrive? Tracking says in transit."
+    "Where is my order #1042?", "Hi, when will order #1042 arrive?\n\nThanks,\nEmma"
 )
 REFUND = ticket("Refund for #1042", "One mug arrived broken. I'd like my money back.")
 
@@ -178,7 +178,11 @@ async def test_unknown_order_needs_approval_with_order_not_found() -> None:
     outcome = await make_agent().start(unknown)
 
     assert outcome.status == "awaiting_approval"
-    assert outcome.state["approval_reasons"] == ["order_not_found", "model_written_reply"]
+    assert outcome.state["approval_reasons"] == [
+        "unrecognized_request",  # "Order #9999 hasn't arrived" is a statement
+        "order_not_found",
+        "model_written_reply",
+    ]
     assert outcome.state["tool_calls"][0] == {
         "tool": "lookup_order",
         "input": {"order_number": "9999"},
@@ -241,7 +245,7 @@ async def test_a_confident_wrong_classification_cannot_skip_the_money_gate() -> 
     outcome = await make_agent(chat).start(REFUND)
 
     assert outcome.status == "awaiting_approval"
-    assert outcome.state["approval_reasons"] == ["money_in_ticket"]
+    assert outcome.state["approval_reasons"] == ["unrecognized_request", "money_in_ticket"]
 
 
 @pytest.mark.asyncio
@@ -520,7 +524,9 @@ async def test_a_product_question_auto_sends_the_faq_text_verbatim() -> None:
     deps = AgentDeps(
         chat=chat, orders=SeedOrdersProvider(), search_policies=search, auto_approve_threshold=0.5
     )
-    question = ticket("Linen", "Will the linen shirt shrink?", email="noor.hendriks@example.com")
+    question = ticket(
+        "Linen shrinkage", "Will the linen shirt shrink?", email="noor.hendriks@example.com"
+    )
 
     outcome = await TicketAgent(deps).start(question)
 

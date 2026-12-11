@@ -41,6 +41,8 @@ ApprovalReason = Literal[
     "mixed_script",  # a word mixes Latin with Cyrillic or Greek letters (homoglyph trick)
     "credential_language",  # passwords, card numbers, log-ins, account verification
     "model_written_reply",  # no code-composed reply exists; only a person may send the draft
+    "unrecognized_request",  # a sentence of the ticket is not something the reply answers
+    "delivery_overdue",  # the parcel is well past its estimated delivery date
 ]
 
 OrderLookup = Literal["not_needed", "found", "not_found", "found_by_email", "none_for_email"]

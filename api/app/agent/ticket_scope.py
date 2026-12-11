@@ -1,0 +1,258 @@
+"""Ticket-side allow-list: is everything in this email something a composed reply answers?
+
+A composed reply answers one kind of question: where is my order, or a product FAQ
+question. Auto-approval must not happen when the email also asks for something else,
+however it is phrased ("I don't think I should be paying for shipping", "knock a little
+something off"). Keyword detectors can never list every such phrasing, so this module
+works the other way round: every sentence must be *recognised* as one of
+
+- a greeting ("Hi there,"), a sign-off ("Thanks so much,", "Kind regards"), the
+  sender's name, a mail-app signature ("Sent from my iPhone") or a filler ("no rush");
+- an order reference ("Re: your order #1049", "Pre-order #1052");
+- for order status, a purchase statement ("I ordered a linen shirt this morning");
+- an in-scope question for the category: it ends with '?', mentions the category's
+  topic, and uses only words from a closed vocabulary (no money, no requests);
+- in the subject line only, a headline on the category's topic in the same closed
+  vocabulary ("Washing the throw", "Heather throw sold out").
+
+Anything else is unrecognised, and the ticket goes to a person. Quoted threads
+(forwarded or replied-to messages) and lines starting with '>' are ignored: they are
+not the customer's request. This is deliberately strict; a missed auto-approval costs
+one human review.
+"""
+
+import re
+from collections.abc import Iterable, Sequence
+
+from app.agent.safety import normalize_for_matching, strip_format_chars
+from app.agent.schemas import Category
+
+
+def _words(text: str) -> frozenset[str]:
+    return frozenset(text.split())
+
+
+# --- Vocabulary ----------------------------------------------------------------------------
+# No word here can ask for money, a replacement or an action: 'back', 'off', 'free',
+# 'pay', 'send', 'give', 'owe' and the like are absent on purpose.
+_COMMON = _words(
+    "a an the my our your this that these those it its it's they them their i i'm i'd i've "
+    "me we you is are was were be been will would can could should do does did has have had "
+    "of in on at to for from with by about and or if yet now still already soon today "
+    "tomorrow tonight week weekend morning afternoon evening monday tuesday wednesday "
+    "thursday friday saturday sunday how what what's when where where's which any some all "
+    "both just please know tell let check idea news there here so also too one ones "
+    "currently right usually normally possible likely expected yes last next two three four "
+    "five question questions"
+)
+# Words from the catalogue and the couriers we ship with.
+_PRODUCTS = _words(
+    "throw throws blanket mug mugs cup cups bowl bowls plate plates shirt shirts overshirt "
+    "overshirts dress dresses napkin napkins towel towels tea set sets wrap dinner linen "
+    "lambswool wool stoneware glaze fjord heather moss sage oat chalk indigo relaxed fit "
+    "item items product products stuff things rest remaining other xs s m l xl size"
+)
+_STATUS_TOPIC = _words(
+    "order orders pre-order preorder parcel parcels package packages delivery delivered "
+    "deliver delivering shipment shipments shipped ship ships shipping dispatch dispatched "
+    "arrive arrives arrived arriving arrival coming come track tracking tracked courier "
+    "carrier driver pickup collect transit way separately leave left eta status update "
+    "updates where where's when"
+)
+_STATUS_WORDS = _STATUS_TOPIC | _words(
+    "bpost postnl dhl ups dpd gls point up out number link page date time day days long "
+    "take takes before until try attempt happens happen missed box going get here placed "
+    "ordered bought purchased pre-ordered says shows say show estimated warehouse"
+)
+_PRODUCT_TOPIC = _words(
+    "shrink shrinks shrinkage wash washes washed washing washable clean cleaning care iron "
+    "ironing dry drying dryer tumble dishwasher microwave oven freezer safe sizes sizing fits "
+    "fitting measurements dimensions chest waist hips length material materials made fabric "
+    "cotton glazes certified colour colours color colors instock restock restocked stock "
+    "pilling degrees temperature recommend size fit sold"
+)
+_PRODUCT_WORDS = _PRODUCT_TOPIC | _words(
+    "machine hand cold warm hot cool high low go use large small medium big cm between "
+    "sizes usually wear go get which kind out"
+)
+_GREETINGS = _words("hi hello hey hiya dear greetings good")
+_GREETING_EXTRAS = _words(
+    "there all team everyone folks quillmoss support morning afternoon evening good"
+)
+_SIGN_OFFS: tuple[tuple[str, ...], ...] = tuple(
+    tuple(phrase.split())
+    for phrase in (
+        "thank you so much",
+        "thank you very much",
+        "thanks so much",
+        "thanks very much",
+        "thanks a lot",
+        "thanks in advance",
+        "many thanks",
+        "thank you",
+        "thanks",
+        "thx",
+        "ty",
+        "cheers",
+        "best wishes",
+        "best regards",
+        "kind regards",
+        "warm regards",
+        "all the best",
+        "regards",
+        "best",
+        "sincerely",
+        "yours",
+        "br",
+    )
+)
+_FILLERS = frozenset(
+    {"no rush", "just curious", "quick one", "quick question", "just wondering", "also", "and"}
+)
+_ORDER_REFERENCE_WORDS = _words(
+    "re fwd fw your my the quillmoss order pre-order preorder number no nr"
+)
+_SIGNATURE = re.compile(
+    r"^(sent from my \w+( \w+)?|get outlook for \w+|sent from (yahoo )?mail for \w+)$"
+)
+_PURCHASE_START = re.compile(r"^(i|we) (ordered|placed|pre-ordered|preordered|bought|purchased)\b")
+
+# Where the customer's own text ends and a quoted thread begins.
+_THREAD_START = re.compile(
+    r"^(-{2,}\s*(forwarded|original) message\s*-*|begin forwarded message:?"
+    r"|on .{3,80} wrote:|from: .+)$",
+    re.IGNORECASE,
+)
+# 'Re:', 'Fwd:' and their translations at the start of a subject.
+_REPLY_PREFIX = re.compile(r"^((re|fwd?|aw|sv|antw|tr|wg)\s*:\s*)+", re.IGNORECASE)
+_SPLIT = re.compile(r"(?<=[.!?])\s+|\s+[-\u2013\u2014]+\s+|,\s*|;\s+")
+_TOKEN = re.compile(r"#?\d+(?:[.,]\d+)?|[a-z]+(?:'[a-z]+)?(?:-[a-z]+)*")
+
+
+# --- Public --------------------------------------------------------------------------------
+
+
+def unrecognized_sentences(
+    ticket_text: str, category: Category, sender_names: Iterable[str] = ()
+) -> list[str]:
+    """The sentences of the ticket that are not a greeting, sign-off, name, order
+    reference or an in-scope question for `category`. Empty means fully recognised."""
+    names = _name_tokens(sender_names)
+    subject, _, body = ticket_text.partition("\n")
+    subject = _REPLY_PREFIX.sub("", subject.strip())
+    unrecognised = [
+        fragment
+        for fragment in customer_fragments(subject)
+        if not _recognised(_normalise(fragment), category, names, in_subject=True)
+    ]
+    return unrecognised + [
+        fragment
+        for fragment in customer_fragments(body)
+        if not _recognised(_normalise(fragment), category, names)
+    ]
+
+
+def customer_fragments(ticket_text: str) -> list[str]:
+    """The customer's own sentences and clauses, without quoted threads or '>' lines."""
+    fragments: list[str] = []
+    for line in strip_format_chars(ticket_text).splitlines():
+        stripped = line.strip()
+        if _THREAD_START.match(stripped) or stripped == "--":
+            break
+        if stripped.startswith(">"):
+            continue
+        fragments += [part.strip() for part in _SPLIT.split(stripped) if part.strip()]
+    return fragments
+
+
+# --- Recognisers ---------------------------------------------------------------------------
+
+
+def _normalise(fragment: str) -> str:
+    return normalize_for_matching(fragment).strip()
+
+
+def _recognised(
+    fragment: str, category: Category, names: frozenset[str], in_subject: bool = False
+) -> bool:
+    words = _tokens(fragment)
+    if not words:
+        return True  # punctuation or an emoticon only
+    return (
+        _is_greeting(words, names)
+        or _is_sign_off(words, names)
+        or all(word in names for word in words)
+        or bool(_SIGNATURE.match(" ".join(words)))
+        or " ".join(words) in _FILLERS
+        or _is_order_reference(words)
+        or (category == "order_status" and _is_purchase_statement(fragment, words))
+        or _is_in_scope_question(fragment, words, category)
+        or (in_subject and _is_on_topic(words, category))
+    )
+
+
+def _tokens(fragment: str) -> list[str]:
+    # 'back in stock' is the one harmless use of 'back'; it becomes a single word.
+    return _TOKEN.findall(fragment.replace("back in stock", "instock"))
+
+
+def _is_greeting(words: Sequence[str], names: frozenset[str]) -> bool:
+    rest = words[1:]
+    return (
+        words[0] in _GREETINGS
+        and len(words) <= 4
+        and all(word in _GREETING_EXTRAS or word in names for word in rest)
+    )
+
+
+def _is_sign_off(words: Sequence[str], names: frozenset[str]) -> bool:
+    for phrase in _SIGN_OFFS:
+        if tuple(words[: len(phrase)]) == phrase:
+            return all(word in names for word in words[len(phrase) :])
+    return False
+
+
+def _is_order_reference(words: Sequence[str]) -> bool:
+    has_reference = any(_is_number(word) or word in {"order", "pre-order"} for word in words)
+    return has_reference and all(
+        word in _ORDER_REFERENCE_WORDS or _is_number(word) for word in words
+    )
+
+
+def _is_purchase_statement(fragment: str, words: Sequence[str]) -> bool:
+    return bool(_PURCHASE_START.match(fragment)) and _in_vocabulary(words, "order_status")
+
+
+def _is_in_scope_question(fragment: str, words: Sequence[str], category: Category) -> bool:
+    return fragment.endswith("?") and _is_on_topic(words, category)
+
+
+def _is_on_topic(words: Sequence[str], category: Category) -> bool:
+    if not _in_vocabulary(words, category):
+        return False
+    topic = _STATUS_TOPIC if category == "order_status" else _PRODUCT_TOPIC
+    return any(word in topic for word in words)
+
+
+def _in_vocabulary(words: Sequence[str], category: Category) -> bool:
+    if category == "order_status":
+        allowed = _COMMON | _PRODUCTS | _STATUS_WORDS
+    elif category == "product_question":
+        allowed = _COMMON | _PRODUCTS | _PRODUCT_WORDS
+    else:
+        return False
+    return all(word in allowed or _is_number(word) for word in words)
+
+
+def _is_number(word: str) -> bool:
+    return bool(re.fullmatch(r"#?\d+(?:[.,]\d+)?", word))
+
+
+def _name_tokens(sender_names: Iterable[str]) -> frozenset[str]:
+    """Words of the sender's display name and email local part: 'Emma Janssens' and
+    'emma.janssens@example.com' give {'emma', 'janssens'}."""
+    tokens: set[str] = set()
+    for name in sender_names:
+        local = name.split("@")[0]
+        tokens |= set(re.findall(r"[a-z]{2,}", normalize_for_matching(local)))
+    return frozenset(tokens)
