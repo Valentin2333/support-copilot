@@ -80,7 +80,9 @@ class LLMUsage(BaseModel):
     cost_usd: float = Field(
         description="Sum of the known costs. A lower bound when calls_without_cost > 0."
     )
-    calls_without_cost: int = Field(description="Calls whose price nobody knew (not zero).")
+    calls_without_cost: int = Field(
+        description="Calls with tokens but no known price (failed calls have neither)."
+    )
     total_latency_ms: int = Field(description="Sum of all attempts' latencies.")
     errors: int
     timeouts: int

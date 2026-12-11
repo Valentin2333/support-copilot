@@ -64,19 +64,27 @@ _CALL_AGGREGATES = """
        coalesce(sum(completion_tokens), 0)                         AS completion_tokens,
        coalesce(sum(total_tokens), 0)                              AS total_tokens,
        coalesce(sum(cost_usd), 0)                                  AS cost_usd,
-       count(*) FILTER (WHERE cost_usd IS NULL)                    AS calls_without_cost,
+       count(*) FILTER (WHERE cost_usd IS NULL AND prompt_tokens IS NOT NULL)
+                                                                   AS calls_without_cost,
        percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms)     AS latency_p50_ms,
        percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms)    AS latency_p95_ms
 """
 
+# Real calls only: mock rows (zero cost, sub-millisecond latency, estimated tokens) would
+# drag every rate, percentile and cost per ticket towards zero. They are counted apart.
 LLM_TOTALS_SQL = f"""
 SELECT {_CALL_AGGREGATES},
-       count(*) FILTER (WHERE is_mock)                             AS mock_calls,
        count(DISTINCT ticket_id)                                   AS tickets_with_calls,
        sum(cost_usd) FILTER (WHERE ticket_id IS NOT NULL)          AS ticket_cost_usd
 FROM llm_calls
-WHERE created_at >= %(since)s AND created_at <= %(until)s
+WHERE created_at >= %(since)s AND created_at <= %(until)s AND NOT is_mock
 """  # noqa: S608 - a constant fragment, no input
+
+MOCK_TOTALS_SQL = """
+SELECT count(*) AS calls, coalesce(sum(total_tokens), 0) AS estimated_tokens
+FROM llm_calls
+WHERE created_at >= %(since)s AND created_at <= %(until)s AND is_mock
+"""
 
 LLM_BY_MODEL_SQL = f"""
 SELECT model_requested AS model, provider, is_mock, {_CALL_AGGREGATES}
@@ -102,8 +110,9 @@ ticket_days AS (
 ),
 call_days AS (
     SELECT (created_at AT TIME ZONE 'UTC')::date AS day,
-           count(*) AS llm_calls,
-           coalesce(sum(cost_usd), 0) AS cost_usd
+           count(*) FILTER (WHERE NOT is_mock) AS llm_calls,
+           count(*) FILTER (WHERE is_mock) AS mock_calls,
+           coalesce(sum(cost_usd) FILTER (WHERE NOT is_mock), 0) AS cost_usd
     FROM llm_calls
     WHERE created_at >= %(since)s AND created_at <= %(until)s
     GROUP BY 1
@@ -111,6 +120,7 @@ call_days AS (
 SELECT days.day,
        coalesce(ticket_days.tickets, 0)   AS tickets,
        coalesce(call_days.llm_calls, 0)   AS llm_calls,
+       coalesce(call_days.mock_calls, 0)  AS mock_calls,
        coalesce(call_days.cost_usd, 0)    AS cost_usd,
        ticket_days.sent,
        ticket_days.decided
@@ -180,12 +190,14 @@ def approval_stats(row: dict[str, Any]) -> ApprovalStats:
 
 async def llm_stats(conn: AsyncConnection, params: dict[str, Any]) -> LLMStats:
     totals = await _one(conn, LLM_TOTALS_SQL, params)
+    mock = await _one(conn, MOCK_TOTALS_SQL, params)
     calls = totals["calls"]
     with_calls = totals["tickets_with_calls"]
     ticket_cost = totals["ticket_cost_usd"]
     return LLMStats(
         calls=calls,
-        mock_calls=totals["mock_calls"],
+        mock_calls=mock["calls"],
+        mock_estimated_tokens=mock["estimated_tokens"],
         error_rate=ratio(totals["errors"], calls),
         timeout_rate=ratio(totals["timeouts"], calls),
         fallback_rate=ratio(totals["fallbacks"], calls),
@@ -210,6 +222,7 @@ def daily_point(row: dict[str, Any]) -> DailyPoint:
         day=row["day"],
         tickets=row["tickets"],
         llm_calls=row["llm_calls"],
+        mock_calls=row["mock_calls"],
         cost_usd=row["cost_usd"],
         approval_rate=ratio(row["sent"] or 0, decided),
     )

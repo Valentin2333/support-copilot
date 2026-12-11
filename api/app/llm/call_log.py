@@ -122,6 +122,11 @@ class PostgresCallLog:
 # --- The active sink and the current ticket -------------------------------------------
 
 _sink: CallSink | None = None
+# Ids of answers that failed validation and whose row may not be written yet (in order,
+# bounded: an id whose row was already written is never taken and ages out).
+MAX_REMEMBERED_INVALID = 1000
+_invalid_call_ids: dict[UUID, None] = {}
+_logger_metadata: dict[str, object] = {}
 # Set around a ticket's agent run; read by every LLM call made inside it, however deep.
 _current_ticket_id: ContextVar[str | None] = ContextVar("llm_call_ticket_id", default=None)
 
@@ -177,14 +182,38 @@ async def record_call(call: LLMCallRecord) -> None:
 
 
 async def record_invalid_output(call_id: UUID) -> None:
-    """Mark a successful call whose answer failed validation. Never raises."""
+    """Mark a successful call whose answer failed validation. Never raises, never waits
+    for LiteLLM.
+
+    The row may not exist yet: LiteLLM writes success rows a moment later, from a
+    background task. So the id is remembered here, and `take_invalid_output` lets the
+    callback write the row as invalid in the first place. The UPDATE covers the other
+    order, a row that was already written.
+    """
     sink = _sink
     if sink is None:
         return
+    _invalid_call_ids[call_id] = None
+    while len(_invalid_call_ids) > MAX_REMEMBERED_INVALID:
+        _invalid_call_ids.pop(next(iter(_invalid_call_ids)))
     try:
         await sink.mark_invalid_output(call_id)
     except Exception as error:
         logger.warning("Could not mark an LLM call as invalid: %s", type(error).__name__)
+
+
+def take_invalid_output(call_id: UUID) -> bool:
+    """True (once) if `call_id`'s answer was marked invalid before its row was written."""
+    if call_id not in _invalid_call_ids:
+        return False
+    del _invalid_call_ids[call_id]
+    return True
+
+
+def set_logger_metadata(values: dict[str, object]) -> None:
+    """Extra metadata sent with every LiteLLM call, for other loggers (Langfuse masking)."""
+    _logger_metadata.clear()
+    _logger_metadata.update(values)
 
 
 # --- Helpers ------------------------------------------------------------------------------
@@ -197,9 +226,10 @@ def litellm_metadata(
     model_requested: str,
     attempt: int = 1,
     fallback_used: bool = False,
-) -> dict[str, dict[str, object]]:
+) -> dict[str, object]:
     """The `metadata` argument of a LiteLLM call: what our callback needs to log it."""
     return {
+        **_logger_metadata,
         METADATA_KEY: {
             "id": str(call_id),
             "ticket_id": current_ticket_id(),
@@ -207,7 +237,7 @@ def litellm_metadata(
             "model_requested": model_requested,
             "attempt": attempt,
             "fallback_used": fallback_used,
-        }
+        },
     }
 
 

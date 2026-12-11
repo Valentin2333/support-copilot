@@ -385,6 +385,16 @@ async def test_stats_against_seeded_rows(rollback_conn: psycopg.AsyncConnection[
     await insert_call(
         conn, at(3), ticket_id=t2, latency_ms=50, status="error", error_type="RateLimitError"
     )
+    # Answered, but nobody knows the price: the one call "without cost".
+    await insert_call(
+        conn,
+        at(3),
+        ticket_id=t2,
+        latency_ms=300,
+        prompt_tokens=50,
+        completion_tokens=10,
+        total_tokens=60,
+    )
     await insert_call(
         conn,
         at(3),
@@ -429,21 +439,23 @@ async def test_stats_against_seeded_rows(rollback_conn: psycopg.AsyncConnection[
     assert approvals.turnaround_p95_s == pytest.approx(1200 + 0.9 * 1800)
 
     llm = stats.llm
-    assert (llm.calls, llm.mock_calls) == (5, 1)
+    # Real calls only; the mock embedding is counted apart and skews nothing.
+    assert (llm.calls, llm.mock_calls, llm.mock_estimated_tokens) == (5, 1, 10)
     assert (llm.error_rate, llm.timeout_rate, llm.fallback_rate) == (0.2, 0.2, 0.2)
-    # Latencies 0, 50, 100, 200, 400 ms.
-    assert llm.latency_p50_ms == pytest.approx(100)
-    assert llm.latency_p95_ms == pytest.approx(200 + 0.8 * 200)
-    assert (llm.prompt_tokens, llm.completion_tokens, llm.total_tokens) == (310, 70, 380)
+    # Latencies 50, 100, 200, 300, 400 ms.
+    assert llm.latency_p50_ms == pytest.approx(200)
+    assert llm.latency_p95_ms == pytest.approx(300 + 0.8 * 100)
+    assert (llm.prompt_tokens, llm.completion_tokens, llm.total_tokens) == (350, 80, 430)
     assert llm.cost_usd == pytest.approx(0.003)
-    assert llm.calls_without_cost == 2
+    # The timeout and the rate limit have no tokens, so no price is missing for them.
+    assert llm.calls_without_cost == 1
     assert llm.tickets_with_calls == 2
     assert llm.cost_per_ticket_usd == pytest.approx(0.0015)
     by_model = {(m.model, m.is_mock): m for m in llm.by_model}
     model_a = by_model[("openrouter/a", False)]
-    assert (model_a.calls, model_a.errors, model_a.timeouts, model_a.fallbacks) == (3, 1, 1, 0)
+    assert (model_a.calls, model_a.errors, model_a.timeouts, model_a.fallbacks) == (4, 1, 1, 0)
     assert model_a.cost_usd == pytest.approx(0.001)
-    assert model_a.calls_without_cost == 2
+    assert model_a.calls_without_cost == 1
     model_b = by_model[("openrouter/b", False)]
     assert (model_b.calls, model_b.fallbacks, model_b.latency_p50_ms) == (1, 1, 200)
     assert by_model[("mock/lexical-hash-v1", True)].provider == "mock"
@@ -451,6 +463,7 @@ async def test_stats_against_seeded_rows(rollback_conn: psycopg.AsyncConnection[
     daily = {point.day.day: point for point in stats.daily}
     assert [daily[d].tickets for d in range(1, 8)] == [0, 1, 2, 0, 1, 1, 1]
     assert [daily[d].llm_calls for d in range(1, 8)] == [0, 3, 2, 0, 0, 0, 0]
+    assert [daily[d].mock_calls for d in range(1, 8)] == [0, 0, 1, 0, 0, 0, 0]
     assert daily[2].cost_usd == pytest.approx(0.003)
     assert [daily[d].approval_rate for d in (1, 2, 3, 5, 6, 7)] == [None, 1.0, 1.0, 0.0, None, None]
 

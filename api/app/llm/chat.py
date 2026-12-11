@@ -11,17 +11,22 @@ model or raises `LLMError`:
 
 Resilience, in real mode:
 
-1. Each attempt has a timeout (`LLM_TIMEOUT_S`). LiteLLM's own retries are off, so the
-   attempts below are the only ones, and each is visible in the log.
-2. Transient errors (timeouts, rate limits, 5xx, connection errors) are retried up to
-   `LLM_MAX_RETRIES` times, waiting with exponential backoff and jitter in between.
-   Other errors (bad key, bad request) fail at once: retrying cannot fix them.
-3. When the retries are used up, `LLM_FALLBACK_MODEL` (if set) gets one attempt.
-4. An answer that does not match the schema is asked for once more.
+1. The whole call has a deadline (`LLM_CALL_DEADLINE_S`), enforced with
+   `asyncio.timeout`: retries, backoff, the fallback and the second try of an invalid
+   answer all fit inside it. No attempt starts with less than `MIN_ATTEMPT_S` left.
+2. Each attempt is capped too: LiteLLM gets `LLM_TIMEOUT_S` (an HTTP read timeout), and
+   a hard wall clock a little longer than that stops an attempt that hangs anyway.
+   LiteLLM's own retries are off, so every attempt is ours and visible in the log.
+3. Transient errors (timeouts, rate limits, 5xx, real connection errors) are retried up
+   to `LLM_MAX_RETRIES` times, with exponential backoff and jitter in between. Other
+   errors (bad key, bad request) fail at once: retrying cannot fix them.
+4. When the retries are used up, `LLM_FALLBACK_MODEL` (if set) gets one attempt.
+5. An answer that does not match the schema gets exactly one more attempt.
 
-Every attempt is one row in `llm_calls` (`app/llm/call_log.py`), with the ticket, the
-purpose, the attempt number and whether it was the fallback. Only the final structured
-answer is returned; any reasoning text a provider sends along is ignored, never stored.
+Every attempt is one row in `llm_calls` (`app/llm/call_log.py`): LiteLLM's callback
+writes it, except for an attempt cut off by our own clock, which LiteLLM never sees
+end, so this module writes that row itself. Only the final structured answer is
+returned; any reasoning text a provider sends along is ignored, never stored.
 """
 
 import asyncio
@@ -31,7 +36,7 @@ import random
 import re
 import time
 from collections.abc import Awaitable, Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import count
 from typing import Any, Literal, Protocol, TypedDict
 from uuid import UUID, uuid4
@@ -45,7 +50,6 @@ from app.llm.call_log import (
     elapsed_ms,
     estimate_tokens,
     litellm_metadata,
-    logging_enabled,
     purpose_for_task,
     record_call,
     record_invalid_output,
@@ -55,12 +59,16 @@ from app.llm.retry import backoff_delay, is_retryable
 logger = logging.getLogger(__name__)
 
 MOCK_CHAT_MODEL = "mock/deterministic-v1"
-# One more try when the answer does not match the schema; never more.
-ANSWER_TRIES = 2
+# Do not start another attempt (or wait for one) with less time than this left.
+MIN_ATTEMPT_S = 2.0
+# The hard wall clock of an attempt is LiteLLM's timeout plus this, so LiteLLM's own
+# timeout (which it logs) normally fires first and ours only stops real hangs.
+ATTEMPT_GRACE_S = 1.0
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
 
 Sleep = Callable[[float], Awaitable[None]]
+Clock = Callable[[], float]
 
 
 class LLMError(RuntimeError):
@@ -102,12 +110,28 @@ class ModelPlan:
 class ProviderReply:
     response: Any
     call_id: UUID  # the llm_calls row of the attempt that produced it
+    plan: ModelPlan
+
+
+@dataclass
+class Budget:
+    """The time left for one `complete()` call."""
+
+    ends_at: float  # a reading of `clock`
+    clock: Clock
+    call_deadline: asyncio.Timeout  # the asyncio.timeout around the whole call
+    attempts: Iterator[int] = field(default_factory=lambda: count(1))
+    started_any: bool = False
+
+    def remaining(self) -> float:
+        return self.ends_at - self.clock()
 
 
 class ChatClient:
     """The production `StructuredChat`: LiteLLM in real mode, `mock()` in mock mode.
 
-    `sleep` and `rng` exist for tests: a fake clock and a seeded random generator.
+    `sleep`, `clock` and `rng` exist for tests: a fake clock and a seeded random
+    generator, so retries and deadlines are tested without waiting.
     """
 
     def __init__(
@@ -115,10 +139,12 @@ class ChatClient:
         settings: Settings | None = None,
         *,
         sleep: Sleep = asyncio.sleep,
+        clock: Clock = time.monotonic,
         rng: random.Random | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self._sleep = sleep
+        self._clock = clock
         self._rng = rng or random.Random()  # noqa: S311 - jitter, not cryptography
 
     @property
@@ -137,37 +163,65 @@ class ChatClient:
         if self.settings.llm_mock:
             return await self._complete_mock(task, messages, output_model, mock)
         self._api_key()  # fail before any attempt when the key is missing
-        attempt_numbers = count(1)
-        for answer_try in range(1, ANSWER_TRIES + 1):
-            reply = await self._send_with_retries(task, messages, output_model, attempt_numbers)
-            try:
-                content = first_message_content(task, reply.response)
-                return parse_structured_answer(task, content, output_model)
-            except LLMError:
-                await self._mark_invalid_output(reply.call_id)
-                if answer_try == ANSWER_TRIES:
-                    raise
-                logger.warning("%s: the answer did not match the schema; asking again", task)
-        raise AssertionError("unreachable")
+        deadline_s = self.settings.llm_call_deadline_s
+        try:
+            async with asyncio.timeout(deadline_s) as call_deadline:
+                budget = Budget(self._clock() + deadline_s, self._clock, call_deadline)
+                return await self._complete_real(task, messages, output_model, budget)
+        except TimeoutError as error:
+            raise LLMError(f"{task}: chat request failed (deadline exceeded)") from error
 
     # --- Real mode ------------------------------------------------------------------
+
+    async def _complete_real[OutputT: BaseModel](
+        self,
+        task: str,
+        messages: Sequence[ChatMessage],
+        output_model: type[OutputT],
+        budget: Budget,
+    ) -> OutputT:
+        reply = await self._send_with_retries(
+            task, messages, output_model, self.model_plans(), budget
+        )
+        try:
+            return await self._parse_or_mark(task, reply, output_model)
+        except LLMError:
+            logger.warning("%s: the answer did not match the schema; asking once more", task)
+        # One more attempt on the model that answered: no retries, no fallback.
+        once_more = ModelPlan(reply.plan.model, 1, reply.plan.is_fallback)
+        reply = await self._send_with_retries(task, messages, output_model, [once_more], budget)
+        return await self._parse_or_mark(task, reply, output_model)
+
+    async def _parse_or_mark[OutputT: BaseModel](
+        self, task: str, reply: ProviderReply, output_model: type[OutputT]
+    ) -> OutputT:
+        try:
+            content = first_message_content(task, reply.response)
+            return parse_structured_answer(task, content, output_model)
+        except LLMError:
+            # The call worked and was paid for; its row records the unusable answer.
+            await record_invalid_output(reply.call_id)
+            raise
 
     async def _send_with_retries(
         self,
         task: str,
         messages: Sequence[ChatMessage],
         output_model: type[BaseModel],
-        attempt_numbers: Iterator[int],
+        plans: Sequence[ModelPlan],
+        budget: Budget,
     ) -> ProviderReply:
         last_error: Exception | None = None
-        for plan in self.model_plans():
+        for plan in plans:
             for try_number in range(1, plan.attempts + 1):
-                if try_number > 1:
-                    await self._sleep(self._backoff(try_number - 1))
+                wait = self._backoff(try_number - 1) if try_number > 1 else 0.0
+                if budget.started_any and budget.remaining() - wait < MIN_ATTEMPT_S:
+                    raise out_of_time(task, last_error)
+                if wait:
+                    await self._sleep(wait)
+                budget.started_any = True
                 try:
-                    return await self._send_once(
-                        task, messages, output_model, plan, next(attempt_numbers)
-                    )
+                    return await self._send_once(task, messages, output_model, plan, budget)
                 except Exception as error:
                     if not is_retryable(error):
                         raise llm_error(task, error) from error
@@ -194,41 +248,44 @@ class ChatClient:
         messages: Sequence[ChatMessage],
         output_model: type[BaseModel],
         plan: ModelPlan,
-        attempt: int,
+        budget: Budget,
     ) -> ProviderReply:
         # Imported here, not at module level: mock mode, the tests and CI never need it.
         import litellm
 
         call_id = uuid4()
-        response = await litellm.acompletion(
-            model=plan.model,
-            messages=[dict(message) for message in messages],
-            response_format=response_format_for(output_model),
-            api_key=self._api_key(),
-            timeout=self.settings.llm_timeout_s,
-            temperature=0,
-            num_retries=0,  # LiteLLM must not retry on its own: this module does
-            metadata=litellm_metadata(
-                call_id=call_id,
-                purpose=purpose_for_task(task),
-                model_requested=plan.model,
-                attempt=attempt,
-                fallback_used=plan.is_fallback,
-            ),
-        )
-        return ProviderReply(response=response, call_id=call_id)
-
-    async def _mark_invalid_output(self, call_id: UUID) -> None:
-        """Mark the attempt's row: the call worked and was paid for, the answer is unusable.
-
-        LiteLLM writes success rows from a background task, so wait for it first.
-        """
-        if not logging_enabled():
-            return
-        from app.llm.litellm_logging import flush_litellm_logging
-
-        await flush_litellm_logging()
-        await record_invalid_output(call_id)
+        attempt = next(budget.attempts)
+        remaining = max(0.0, budget.remaining())
+        read_timeout = min(self.settings.llm_timeout_s, remaining)
+        started = time.perf_counter()
+        attempt_limit = self.settings.llm_timeout_s + ATTEMPT_GRACE_S
+        wall_clock = asyncio.timeout(min(attempt_limit, remaining))
+        try:
+            async with wall_clock:
+                response = await litellm.acompletion(
+                    model=plan.model,
+                    messages=[dict(message) for message in messages],
+                    response_format=response_format_for(output_model),
+                    api_key=self._api_key(),
+                    timeout=read_timeout,
+                    temperature=0,
+                    num_retries=0,  # LiteLLM must not retry on its own: this module does
+                    metadata=litellm_metadata(
+                        call_id=call_id,
+                        purpose=purpose_for_task(task),
+                        model_requested=plan.model,
+                        attempt=attempt,
+                        fallback_used=plan.is_fallback,
+                    ),
+                )
+        except (TimeoutError, asyncio.CancelledError) as error:
+            # LiteLLM was cancelled mid-call, so its failure hook never ran: log it here.
+            if isinstance(error, asyncio.CancelledError) or wall_clock.expired():
+                capped_by_deadline = remaining < attempt_limit
+                cut_off = CutOffAttempt(task, plan, attempt, call_id, started, capped_by_deadline)
+                await record_call(cut_off.record(wall_clock, budget.call_deadline))
+            raise
+        return ProviderReply(response=response, call_id=call_id, plan=plan)
 
     def _api_key(self) -> str:
         key = self.settings.openrouter_api_key
@@ -289,6 +346,43 @@ def mock_record(
         cost_source="mock",
         is_mock=True,
     )
+
+
+@dataclass(frozen=True)
+class CutOffAttempt:
+    """An attempt our own clock stopped: LiteLLM never reports it, so we log it."""
+
+    task: str
+    plan: ModelPlan
+    attempt: int
+    call_id: UUID
+    started: float
+    capped_by_deadline: bool  # the attempt's wall clock was the time left, not LLM_TIMEOUT_S
+
+    def record(self, wall_clock: asyncio.Timeout, call_deadline: asyncio.Timeout) -> LLMCallRecord:
+        timed_out = wall_clock.expired() or call_deadline.expired()
+        if call_deadline.expired() or (wall_clock.expired() and self.capped_by_deadline):
+            error_type = "DeadlineExceeded"
+        elif wall_clock.expired():
+            error_type = "AttemptTimeout"
+        else:
+            error_type = "Cancelled"  # cancelled from outside, e.g. the server shutting down
+        return LLMCallRecord(
+            id=self.call_id,
+            purpose=purpose_for_task(self.task),
+            model_requested=self.plan.model,
+            status="timeout" if timed_out else "error",
+            error_type=error_type,
+            latency_ms=elapsed_ms(self.started, time.perf_counter()),
+            ticket_id=current_ticket_id(),
+            attempt=self.attempt,
+            fallback_used=self.plan.is_fallback,
+        )
+
+
+def out_of_time(task: str, last_error: Exception | None) -> LLMError:
+    reason = f"{type(last_error).__name__}, " if last_error else ""
+    return LLMError(f"{task}: chat request failed ({reason}deadline exceeded)")
 
 
 def llm_error(task: str, error: Exception) -> LLMError:

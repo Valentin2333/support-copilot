@@ -4,17 +4,23 @@ These run the real LiteLLM pipeline, callbacks included, with LiteLLM's `mock_re
 injected per attempt: no key, no network, no money. Each scripted attempt either answers
 with a string or raises a LiteLLM exception, exactly as a provider failure would arrive.
 The backoff sleeps go to a fake clock, so nothing really waits. Rows go to a list.
+
+The deadline tests use a fake clock that the "provider" advances, or a provider that
+never answers, to prove that a call ends on time and that the cut-off attempt is logged.
 """
 
+import asyncio
 import importlib
 import math
 import os
 import random
+import time
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import datetime
 from types import ModuleType, SimpleNamespace
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
@@ -22,7 +28,9 @@ from pydantic import SecretStr
 
 from app.agent.schemas import TicketClassification
 from app.config import Settings
+from app.llm import chat
 from app.llm.call_log import (
+    INVALID_OUTPUT_ERROR,
     LLMCallRecord,
     llm_call_logging,
     ticket_scope,
@@ -55,6 +63,7 @@ def real_settings(**overrides: Any) -> Settings:
         "llm_backoff_base_s": 0.5,
         "llm_backoff_max_s": 8.0,
         "llm_timeout_s": 30.0,
+        "llm_call_deadline_s": 90.0,
     }
     return Settings(**(values | overrides))
 
@@ -77,9 +86,16 @@ class ListSink:
         self.calls.append(call)
 
     async def mark_invalid_output(self, call_id: UUID) -> None:
+        """Like the SQL UPDATE: marks the row if it is already there."""
         if self.fail:
             raise ConnectionError("database is down")
         self.invalid.add(call_id)
+        self.calls = [
+            replace(call, status="error", error_type=INVALID_OUTPUT_ERROR)
+            if call.id == call_id
+            else call
+            for call in self.calls
+        ]
 
     def by_attempt(self) -> list[LLMCallRecord]:
         return sorted(self.calls, key=lambda call: call.attempt)
@@ -109,11 +125,18 @@ class Script:
 
 
 class FakeClock:
+    """Backoff sleeps return at once; `now` moves only when a test (or a sleep) moves it."""
+
     def __init__(self) -> None:
         self.sleeps: list[float] = []
+        self.now = 0.0
 
     async def sleep(self, seconds: float) -> None:
         self.sleeps.append(seconds)
+        self.now += seconds
+
+    def __call__(self) -> float:
+        return self.now
 
 
 def errors(litellm: ModuleType) -> SimpleNamespace:
@@ -268,16 +291,20 @@ async def test_the_fallback_model_gets_one_attempt_after_the_retries(
 
 
 @pytest.mark.asyncio
-async def test_a_real_timeout_is_enforced_and_logged_as_timeout(
+async def test_litellm_timeout_errors_are_logged_as_timeouts(
     litellm: ModuleType, monkeypatch: pytest.MonkeyPatch, sink: ListSink
 ) -> None:
-    """LiteLLM's own mock timeout: it waits `timeout` seconds, then raises Timeout."""
+    """LiteLLM's `mock_timeout` waits `timeout` seconds, then raises its own Timeout.
+
+    This checks how LiteLLM's timeout error is classified and logged. It does not prove
+    that a provider which never answers is stopped: the deadline tests below do that.
+    """
     original = litellm.acompletion
 
-    async def hangs(**kwargs: Any) -> Any:
+    async def times_out(**kwargs: Any) -> Any:
         return await original(**kwargs, mock_timeout=True)
 
-    monkeypatch.setattr(litellm, "acompletion", hangs)
+    monkeypatch.setattr(litellm, "acompletion", times_out)
     client = ChatClient(
         real_settings(llm_timeout_s=0.05, llm_max_retries=0), sleep=FakeClock().sleep
     )
@@ -292,6 +319,132 @@ async def test_a_real_timeout_is_enforced_and_logged_as_timeout(
     assert row.latency_ms >= 40
 
 
+# --- The call deadline and the attempt wall clock -----------------------------------------
+
+
+async def never_answers(**kwargs: Any) -> Any:
+    await asyncio.sleep(3600)
+
+
+def hanging_client(
+    litellm: ModuleType, monkeypatch: pytest.MonkeyPatch, **overrides: Any
+) -> ChatClient:
+    monkeypatch.setattr(litellm, "acompletion", never_answers)
+    return ChatClient(real_settings(**overrides), sleep=FakeClock().sleep)
+
+
+async def complete_classify(client: ChatClient) -> TicketClassification:
+    return await client.complete(
+        task="classify", messages=MESSAGES, output_model=TicketClassification, mock=_never
+    )
+
+
+@pytest.mark.asyncio
+async def test_no_attempt_starts_when_the_deadline_leaves_too_little_time(
+    litellm: ModuleType, monkeypatch: pytest.MonkeyPatch, sink: ListSink
+) -> None:
+    """Each attempt "takes" 4 s on a fake clock; the call has 10 s. A third attempt and
+    the fallback would both overrun, so neither is started."""
+    clock = FakeClock()
+    original = litellm.acompletion
+    models: list[str] = []
+
+    async def slow_rate_limited(**kwargs: Any) -> Any:
+        models.append(kwargs["model"])
+        clock.now += 4.0
+        return await original(**kwargs, mock_response=errors(litellm).rate_limit)
+
+    monkeypatch.setattr(litellm, "acompletion", slow_rate_limited)
+    settings = real_settings(
+        llm_call_deadline_s=10.0, llm_max_retries=5, llm_fallback_model=FALLBACK_MODEL
+    )
+    client = ChatClient(settings, sleep=clock.sleep, clock=clock, rng=random.Random(7))  # noqa: S311
+
+    with pytest.raises(
+        LLMError, match=r"^classify: chat request failed \(RateLimitError, deadline exceeded\)$"
+    ):
+        await complete_classify(client)
+
+    assert models == [MAIN_MODEL, MAIN_MODEL]  # 2 of 6 main attempts, no fallback
+    assert clock.now <= 10.0
+    assert [row.status for row in sink.by_attempt()] == ["error", "error"]
+
+
+@pytest.mark.asyncio
+async def test_a_provider_that_never_answers_is_stopped_at_the_deadline_and_logged(
+    litellm: ModuleType, monkeypatch: pytest.MonkeyPatch, sink: ListSink
+) -> None:
+    client = hanging_client(
+        litellm, monkeypatch, llm_call_deadline_s=0.3, llm_fallback_model=FALLBACK_MODEL
+    )
+    started = time.perf_counter()
+
+    with ticket_scope("ticket-slow"), pytest.raises(LLMError, match="deadline exceeded"):
+        await complete_classify(client)
+
+    assert time.perf_counter() - started < 1.0
+    [row] = sink.calls  # LiteLLM never saw the attempt end: this row is ours
+    assert (row.status, row.error_type, row.attempt) == ("timeout", "DeadlineExceeded", 1)
+    assert (row.ticket_id, row.model_requested, row.purpose) == (
+        "ticket-slow",
+        MAIN_MODEL,
+        "classify",
+    )
+    assert 250 <= row.latency_ms < 1000
+
+
+@pytest.mark.asyncio
+async def test_the_call_deadline_cuts_off_an_attempt_even_if_the_budget_looks_large(
+    litellm: ModuleType, monkeypatch: pytest.MonkeyPatch, sink: ListSink
+) -> None:
+    """A clock that claims plenty of time is left: only asyncio's real deadline stops it."""
+    readings = iter([0.0])
+    client = hanging_client(litellm, monkeypatch, llm_call_deadline_s=0.3)
+    client._clock = lambda: next(readings, -100.0)
+
+    with pytest.raises(LLMError, match=r"^classify: chat request failed \(deadline exceeded\)$"):
+        await complete_classify(client)
+
+    [row] = sink.calls
+    assert (row.status, row.error_type) == ("timeout", "DeadlineExceeded")
+
+
+@pytest.mark.asyncio
+async def test_each_attempt_has_a_hard_wall_clock(
+    litellm: ModuleType, monkeypatch: pytest.MonkeyPatch, sink: ListSink
+) -> None:
+    """LiteLLM's timeout is only an HTTP read timeout; a hang past it is cut off by ours."""
+    monkeypatch.setattr(chat, "ATTEMPT_GRACE_S", 0.05)
+    client = hanging_client(litellm, monkeypatch, llm_timeout_s=0.05, llm_max_retries=1)
+    started = time.perf_counter()
+
+    with pytest.raises(LLMError, match=r"^classify: chat request failed \(TimeoutError\)$"):
+        await complete_classify(client)
+
+    assert time.perf_counter() - started < 1.0
+    rows = sink.by_attempt()
+    assert [(row.attempt, row.status, row.error_type) for row in rows] == [
+        (1, "timeout", "AttemptTimeout"),
+        (2, "timeout", "AttemptTimeout"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_call_logs_its_attempt(
+    litellm: ModuleType, monkeypatch: pytest.MonkeyPatch, sink: ListSink
+) -> None:
+    client = hanging_client(litellm, monkeypatch)
+    task = asyncio.create_task(complete_classify(client))
+    await asyncio.sleep(0.05)
+    task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    [row] = sink.calls
+    assert (row.status, row.error_type) == ("error", "Cancelled")
+
+
 # --- Structured output validation --------------------------------------------------------
 
 
@@ -304,9 +457,10 @@ async def test_an_invalid_answer_gets_one_more_try(
     assert result.order_number == "1042"
     assert len(script.calls) == 2
     first, second = sink.by_attempt()
-    assert sink.invalid == {first.id}  # the paid-for but unusable answer is marked
-    assert second.id not in sink.invalid
-    assert (first.attempt, second.attempt) == (1, 2)
+    # The paid-for but unusable answer is logged as an error, not as a success.
+    assert (first.attempt, first.status, first.error_type) == (1, "error", INVALID_OUTPUT_ERROR)
+    assert (second.attempt, second.status, second.error_type) == (2, "ok", None)
+    assert sink.invalid == {first.id}
 
 
 @pytest.mark.asyncio
@@ -317,7 +471,80 @@ async def test_two_invalid_answers_fail(
         await classify(litellm, monkeypatch, ['{"category": "teapot"}', "not json"], FakeClock())
 
     assert len(sink.calls) == 2
+    assert {(row.status, row.error_type) for row in sink.calls} == {("error", INVALID_OUTPUT_ERROR)}
     assert sink.invalid == {row.id for row in sink.calls}
+
+
+@pytest.mark.asyncio
+async def test_the_second_try_of_an_invalid_answer_is_a_single_attempt(
+    litellm: ModuleType, monkeypatch: pytest.MonkeyPatch, sink: ListSink
+) -> None:
+    """No retries and no fallback for it, however many the settings allow."""
+    clock = FakeClock()
+
+    with pytest.raises(LLMError, match=r"^classify: chat request failed \(RateLimitError\)$"):
+        await classify(
+            litellm,
+            monkeypatch,
+            ["not json", errors(litellm).rate_limit, VALID, VALID],
+            clock,
+            llm_max_retries=2,
+            llm_fallback_model=FALLBACK_MODEL,
+        )
+
+    assert clock.sleeps == []
+    assert [row.model_requested for row in sink.by_attempt()] == [MAIN_MODEL, MAIN_MODEL]
+
+
+@pytest.mark.asyncio
+async def test_invalid_answers_are_marked_without_waiting_for_litellms_queue(
+    litellm: ModuleType, monkeypatch: pytest.MonkeyPatch, sink: ListSink
+) -> None:
+    """The request path never flushes LiteLLM's logging queue; a broken flush changes nothing."""
+    from litellm.litellm_core_utils.logging_worker import GLOBAL_LOGGING_WORKER
+
+    async def broken_flush() -> None:
+        raise RuntimeError("flush is broken")
+
+    monkeypatch.setattr(GLOBAL_LOGGING_WORKER, "flush", broken_flush)
+    monkeypatch.setattr(litellm, "acompletion", Script(litellm, ["not json", VALID]))
+    client = ChatClient(real_settings(), sleep=FakeClock().sleep)
+    started = time.perf_counter()
+
+    result = await complete_classify(client)
+
+    assert result.category == "order_status"
+    assert time.perf_counter() - started < 1.0
+    for _ in range(500):  # the success rows arrive from LiteLLM's own worker; wait up to 5 s
+        if len(sink.calls) == 2:
+            break
+        await asyncio.sleep(0.01)
+    first, second = sink.by_attempt()
+    assert (first.status, first.error_type) == ("error", INVALID_OUTPUT_ERROR)
+    assert second.status == "ok"
+
+
+@pytest.mark.asyncio
+async def test_an_invalid_mark_works_whichever_comes_first_the_row_or_the_mark(
+    sink: ListSink,
+) -> None:
+    from app.llm.call_log import record_call, record_invalid_output, take_invalid_output
+
+    def ok_row(call_id: UUID) -> LLMCallRecord:
+        return LLMCallRecord(
+            id=call_id, purpose="classify", model_requested=MAIN_MODEL, status="ok", latency_ms=5
+        )
+
+    row_first = uuid4()
+    await record_call(ok_row(row_first))
+    await record_invalid_output(row_first)  # the UPDATE marks the existing row
+    [row] = sink.calls
+    assert (row.status, row.error_type) == ("error", INVALID_OUTPUT_ERROR)
+
+    mark_first = uuid4()
+    await record_invalid_output(mark_first)  # no row yet: the callback will ask
+    assert take_invalid_output(mark_first) is True
+    assert take_invalid_output(mark_first) is False  # answered once, then forgotten
 
 
 # --- Logging is best-effort and never stores text ------------------------------------------

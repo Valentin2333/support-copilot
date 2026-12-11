@@ -59,10 +59,15 @@ class ModelStats(BaseModel):
 
 
 class LLMStats(BaseModel):
-    """Every logged attempt in the window (by `created_at`): retries count as calls."""
+    """Real (non-mock) attempts in the window (by `created_at`): retries count as calls.
+
+    Mock-mode calls are only counted (`mock_calls`), so they never skew rates, latency
+    or cost. `by_model` lists both, each row labelled with `is_mock`.
+    """
 
     calls: int
-    mock_calls: int = Field(description="Answered by mock mode: no cost, estimated tokens.")
+    mock_calls: int = Field(description="Answered by mock mode: excluded from the rest.")
+    mock_estimated_tokens: int = Field(description="Tokens of mock calls (chars / 4).")
     error_rate: float | None = Field(description="status 'error' / calls.")
     timeout_rate: float | None = Field(description="status 'timeout' / calls.")
     fallback_rate: float | None = Field(description="Attempts on the fallback model / calls.")
@@ -74,7 +79,9 @@ class LLMStats(BaseModel):
     cost_usd: float = Field(
         description="Sum of known costs. A lower bound when calls_without_cost > 0."
     )
-    calls_without_cost: int = Field(description="Calls whose price is unknown (never zero).")
+    calls_without_cost: int = Field(
+        description="Calls with tokens but no known price (failed calls have neither)."
+    )
     tickets_with_calls: int
     cost_per_ticket_usd: float | None = Field(
         description="Known cost of calls made for tickets / tickets with calls."
@@ -85,8 +92,9 @@ class LLMStats(BaseModel):
 class DailyPoint(BaseModel):
     day: date
     tickets: int = Field(description="Tickets that arrived that day (UTC).")
-    llm_calls: int
-    cost_usd: float = Field(description="Known LLM cost of calls made that day.")
+    llm_calls: int = Field(description="Real (non-mock) calls that day.")
+    mock_calls: int
+    cost_usd: float = Field(description="Known cost of real calls made that day.")
     approval_rate: float | None = Field(
         description="Of that day's tickets that are decided: share whose reply was sent."
     )

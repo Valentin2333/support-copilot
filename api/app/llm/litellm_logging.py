@@ -26,12 +26,15 @@ from litellm.integrations.custom_logger import CustomLogger
 
 from app.config import Settings
 from app.llm.call_log import (
+    INVALID_OUTPUT_ERROR,
     METADATA_KEY,
     CallStatus,
     CostSource,
     LLMCallRecord,
     Purpose,
     record_call,
+    set_logger_metadata,
+    take_invalid_output,
 )
 from app.llm.retry import is_timeout
 
@@ -114,9 +117,13 @@ def success_record(
     prompt_tokens = _int_or_none(getattr(usage, "prompt_tokens", None))
     completion_tokens = _int_or_none(getattr(usage, "completion_tokens", None))
     cost, source = call_cost(response_obj, model_requested, prompt_tokens, completion_tokens)
+    fields = _common_fields(meta, kwargs, model_requested, start_time, end_time)
+    # The answer may already be known to be unusable (see `record_invalid_output`).
+    invalid = take_invalid_output(fields["id"]) if "id" in fields else False
     return LLMCallRecord(
-        **_common_fields(meta, kwargs, model_requested, start_time, end_time),
-        status="ok",
+        **fields,
+        status="error" if invalid else "ok",
+        error_type=INVALID_OUTPUT_ERROR if invalid else None,
         model_used=_str_or_none(getattr(response_obj, "model", None)),
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
@@ -225,10 +232,21 @@ def enable_langfuse(settings: Settings) -> bool:
     os.environ["LANGFUSE_PUBLIC_KEY"] = public_key.get_secret_value()
     os.environ["LANGFUSE_SECRET_KEY"] = secret_key.get_secret_value()
     os.environ["LANGFUSE_HOST"] = host
+    # Prompts and completions are already redacted, but on a failure LiteLLM sends
+    # `str(exception)` to Langfuse, and provider messages can echo the request. Langfuse's
+    # masking function replaces every logged input, output and status message.
+    set_logger_metadata(
+        {"langfuse_masking_function": redact_for_langfuse, "mask_input": True, "mask_output": True}
+    )
     for callbacks in (litellm.success_callback, litellm.failure_callback):
         if "langfuse" not in callbacks:
             callbacks.append("langfuse")
     return True
+
+
+def redact_for_langfuse(value: object) -> str:
+    """Langfuse's masking function: no text leaves, only that something was there."""
+    return "[redacted]"
 
 
 # --- Helpers ----------------------------------------------------------------------------

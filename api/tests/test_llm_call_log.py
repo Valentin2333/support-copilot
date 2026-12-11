@@ -14,6 +14,7 @@ import pytest
 from pydantic import SecretStr
 
 from app.config import Settings
+from app.llm import call_log
 from app.llm.call_log import METADATA_KEY, as_uuid, estimate_tokens, purpose_for_task
 from app.llm.retry import backoff_delay, is_retryable, is_timeout
 
@@ -59,13 +60,48 @@ def test_litellm_exceptions_are_classified_by_their_status(litellm: ModuleType) 
 
     assert is_retryable(make(litellm.RateLimitError))
     assert is_retryable(make(litellm.Timeout))
-    assert is_retryable(make(litellm.APIConnectionError))
     assert is_retryable(make(litellm.ServiceUnavailableError))
+    assert is_retryable(make(litellm.InternalServerError))
     assert not is_retryable(make(litellm.AuthenticationError))
     assert not is_retryable(make(litellm.BadRequestError))
     assert not is_retryable(make(litellm.ContextWindowExceededError))
     assert is_timeout(make(litellm.Timeout))
     assert not is_timeout(make(litellm.RateLimitError))
+
+
+def wrapped_in_api_connection_error(litellm: ModuleType, cause: Exception | None) -> Exception:
+    """What LiteLLM raises: an APIConnectionError (status 500) raised from `cause`."""
+    try:
+        try:
+            if cause is not None:
+                raise cause
+        finally:
+            raise litellm.APIConnectionError(message="m", llm_provider="openrouter", model="x")
+    except Exception as error:
+        return error
+    raise AssertionError("unreachable")
+
+
+def test_api_connection_errors_are_retried_only_for_real_network_failures(
+    litellm: ModuleType,
+) -> None:
+    import httpx
+
+    request = httpx.Request("POST", "https://openrouter.example/v1")
+    network: list[Exception] = [
+        httpx.ConnectError("refused", request=request),
+        ConnectionResetError(),
+    ]
+    not_network: list[Exception | None] = [
+        None,
+        ValueError("bad schema in our request"),
+        KeyError("choices"),
+    ]
+
+    for cause in network:
+        assert is_retryable(wrapped_in_api_connection_error(litellm, cause)), cause
+    for other in not_network:
+        assert not is_retryable(wrapped_in_api_connection_error(litellm, other)), other
 
 
 def test_backoff_grows_exponentially_up_to_the_cap_with_jitter_below_it() -> None:
@@ -211,6 +247,7 @@ def clean_langfuse(litellm: ModuleType, monkeypatch: pytest.MonkeyPatch) -> Modu
     monkeypatch.setattr(litellm, "failure_callback", [])
     for name in ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_HOST"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(call_log, "_logger_metadata", {})
     return litellm
 
 
@@ -266,3 +303,23 @@ def test_langfuse_is_added_to_litellm_callbacks_when_configured(
     assert clean_langfuse.success_callback == ["langfuse"]
     assert clean_langfuse.failure_callback == ["langfuse"]
     assert os.environ["LANGFUSE_HOST"] == "https://langfuse.example"
+
+
+def test_langfuse_gets_a_masking_function_so_no_error_text_leaves(
+    clean_langfuse: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.llm import litellm_logging
+
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: object())
+    assert "langfuse_masking_function" not in call_log.litellm_metadata(
+        call_id=uuid4(), purpose="classify", model_requested="m"
+    )
+
+    litellm_logging.enable_langfuse(Settings(llm_mock=False, app_env="development", **LANGFUSE))
+    metadata = call_log.litellm_metadata(call_id=uuid4(), purpose="classify", model_requested="m")
+
+    mask = metadata["langfuse_masking_function"]
+    assert callable(mask)
+    assert mask("Invalid request: customer wrote 'refund me now'") == "[redacted]"
+    assert metadata["mask_input"] is True
+    assert metadata["mask_output"] is True
