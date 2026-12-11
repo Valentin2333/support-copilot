@@ -16,7 +16,14 @@ from psycopg import AsyncConnection, sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from app.tickets.models import NewTicket, Ticket, TicketFilters, TicketStatus, TicketSummary
+from app.tickets.models import (
+    LLMUsage,
+    NewTicket,
+    Ticket,
+    TicketFilters,
+    TicketStatus,
+    TicketSummary,
+)
 
 SUMMARY_COLUMNS = (
     "id",
@@ -51,8 +58,30 @@ DETAIL_COLUMNS = (
     "decision_note",
     "error",
 )
-_SUMMARY_SQL = sql.SQL(", ").join(map(sql.Identifier, SUMMARY_COLUMNS))
-_DETAIL_SQL = sql.SQL(", ").join(map(sql.Identifier, DETAIL_COLUMNS))
+# The ticket's known LLM cost so far (null without priced calls), from the call log.
+_LLM_COST_SQL = sql.SQL(
+    "(SELECT sum(c.cost_usd) FROM llm_calls AS c WHERE c.ticket_id = tickets.id) AS llm_cost_usd"
+)
+_SUMMARY_SQL = sql.SQL(", ").join([*map(sql.Identifier, SUMMARY_COLUMNS), _LLM_COST_SQL])
+_DETAIL_SQL = sql.SQL(", ").join([*map(sql.Identifier, DETAIL_COLUMNS), _LLM_COST_SQL])
+
+LLM_USAGE_SQL = """
+SELECT count(*)                                          AS calls,
+       coalesce(sum(prompt_tokens), 0)                   AS prompt_tokens,
+       coalesce(sum(completion_tokens), 0)               AS completion_tokens,
+       coalesce(sum(total_tokens), 0)                    AS total_tokens,
+       coalesce(bool_or(tokens_estimated), false)        AS tokens_estimated,
+       coalesce(sum(cost_usd), 0)                        AS cost_usd,
+       count(*) FILTER (WHERE cost_usd IS NULL)          AS calls_without_cost,
+       coalesce(sum(latency_ms), 0)                      AS total_latency_ms,
+       count(*) FILTER (WHERE status = 'error')          AS errors,
+       count(*) FILTER (WHERE status = 'timeout')        AS timeouts,
+       coalesce(bool_or(fallback_used), false)           AS fallback_used,
+       coalesce(bool_or(is_mock), false)                 AS is_mock,
+       coalesce(array_agg(DISTINCT model_requested ORDER BY model_requested), '{}') AS models
+FROM llm_calls
+WHERE ticket_id = %(id)s
+"""
 
 # Columns filled in by the agent and by decisions; `update_ticket` accepts only these.
 UPDATABLE_COLUMNS = frozenset(
@@ -203,6 +232,14 @@ async def lock_status(conn: AsyncConnection, ticket_id: UUID) -> TicketStatus | 
     )
     row = await cursor.fetchone()
     return row[0] if row else None
+
+
+async def llm_usage(conn: AsyncConnection, ticket_id: UUID) -> LLMUsage:
+    """Calls, tokens, cost and latency of every LLM attempt logged for this ticket."""
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(LLM_USAGE_SQL, {"id": ticket_id})
+        row = await cur.fetchone()
+    return LLMUsage.model_validate(row)
 
 
 async def current_chunk_hashes(

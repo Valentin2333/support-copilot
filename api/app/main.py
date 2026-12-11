@@ -10,9 +10,11 @@ from app.agent.factory import create_ticket_agent
 from app.config import Settings, get_settings
 from app.db import create_pool
 from app.health import LivenessResponse, ReadinessResponse, check_readiness
+from app.llm.call_log import PostgresCallLog, llm_call_logging
 from app.orders.provider import OrdersProvider, SeedOrdersProvider
 from app.orders.routes import router as mock_shopify_router
 from app.rag.routes import router as policies_router
+from app.stats.routes import router as stats_router
 from app.tickets.routes import router as tickets_router
 
 
@@ -31,7 +33,9 @@ def create_app(
         app.state.pool = pool
         app.state.agent = create_ticket_agent(pool, settings, orders)
         try:
-            yield
+            # Every LLM call made while the API runs is logged to llm_calls.
+            async with llm_call_logging(PostgresCallLog(pool), settings):
+                yield
         finally:
             await pool.close()
 
@@ -48,6 +52,7 @@ def create_app(
     )
     app.include_router(policies_router)
     app.include_router(tickets_router)
+    app.include_router(stats_router)
     app.include_router(mock_shopify_router)
     return app
 

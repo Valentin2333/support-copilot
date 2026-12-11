@@ -15,6 +15,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from app.agent.graph import AgentNodeError, AgentOutcome, NotAwaitingApproval, TicketAgent
 from app.agent.schemas import HumanDecision, TicketInput
+from app.llm.call_log import ticket_scope
 from app.tickets import repository
 from app.tickets.models import CreateTicketResult, NewTicket, Ticket, TicketFilters, TicketPage
 
@@ -66,7 +67,9 @@ async def process_ticket(pool: AsyncConnectionPool, agent: TicketAgent, ticket_i
             return await _require_ticket(conn, ticket_id)
 
     try:
-        outcome = await agent.start(ticket_input(claimed))
+        # Every LLM call of this run is logged against the ticket.
+        with ticket_scope(str(ticket_id)):
+            outcome = await agent.start(ticket_input(claimed))
     except AgentNodeError as error:
         return await _fail(pool, ticket_id, error.safe_message)
     except Exception as error:
@@ -145,9 +148,11 @@ def decision_columns(outcome: AgentOutcome) -> dict[str, Any]:
 
 
 async def get_ticket(pool: AsyncConnectionPool, ticket_id: UUID, embedding_model: str) -> Ticket:
-    """One ticket, with each citation marked current or changed since drafting."""
+    """One ticket with its LLM usage, each citation marked current or changed since drafting."""
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
         ticket = await _require_ticket(conn, ticket_id)
+        usage = await repository.llm_usage(conn, ticket_id)
+        ticket = ticket.model_copy(update={"llm_usage": usage})
         if not ticket.citations:
             return ticket
         current = await repository.current_chunk_hashes(
