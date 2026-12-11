@@ -43,6 +43,7 @@ _COMMON = _words(
     "thursday friday saturday sunday how what what's when where where's which any some all "
     "both just please know tell let check idea news there here so also too one ones "
     "currently right usually normally possible likely expected yes last next two three four "
+    "confirm "
     "five question questions"
 )
 # Words from the catalogue and the couriers we ship with.
@@ -116,6 +117,9 @@ _ORDER_REFERENCE_WORDS = _words(
 _SIGNATURE = re.compile(
     r"^(sent from my \w+( \w+)?|get outlook for \w+|sent from (yahoo )?mail for \w+)$"
 )
+_ASKING = _words("can could would will")
+_INFORMING_VERBS = _words("tell check let confirm recommend")
+_BEFORE_UPDATE_NOUN = _words("any an the no latest status tracking order delivery")
 _PURCHASE_START = re.compile(r"^(i|we) (ordered|placed|pre-ordered|preordered|bought|purchased)\b")
 
 # 'Re:', 'Fwd:' and their translations at the start of a subject.
@@ -226,10 +230,25 @@ def _is_in_scope_question(fragment: str, words: Sequence[str], category: Categor
 
 
 def _is_on_topic(words: Sequence[str], category: Category) -> bool:
-    if not _in_vocabulary(words, category):
+    if not _in_vocabulary(words, category) or _asks_for_an_action(words):
         return False
     topic = _STATUS_TOPIC if category == "order_status" else _PRODUCT_TOPIC
     return any(word in topic for word in words)
+
+
+def _asks_for_an_action(words: Sequence[str]) -> bool:
+    """'Could you update the order to two throws?' uses only known words but asks us to
+    do something. 'Can/could/would/will you ...' may only ask us to tell, check, confirm,
+    recommend or let them know; 'update' counts only as a noun ('any update on #1042?')."""
+    for index, word in enumerate(words[:-2]):
+        if word in _ASKING and words[index + 1] == "you":
+            rest = [later for later in words[index + 2 :] if later != "please"]
+            if not rest or rest[0] not in _INFORMING_VERBS:
+                return True
+    return any(
+        word == "update" and (index == 0 or words[index - 1] not in _BEFORE_UPDATE_NOUN)
+        for index, word in enumerate(words)
+    )
 
 
 def _in_vocabulary(words: Sequence[str], category: Category) -> bool:

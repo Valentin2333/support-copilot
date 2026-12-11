@@ -54,6 +54,7 @@ from evals.report import (
     build_report,
     gate_result,
     gate_status,
+    load_generic_baseline,
     make_pass,
     write_report,
 )
@@ -179,7 +180,7 @@ async def run(
         filters=describe_filters(args),
         git_commit=git_commit(),
     )
-    return build_report(meta, passes)
+    return build_report(meta, passes, load_generic_baseline(meta.mode))
 
 
 def make_judge(settings: Settings, eval_settings: EvalSettings, meter: UsageMeter | None) -> Judge:
@@ -201,7 +202,7 @@ async def run_all(
     scores: list[CaseScore] = []
     for number, case in enumerate(cases, start=1):
         record = await run_case(agent, case, meter)
-        score = score_case(case, record)
+        score = score_case(case, record, scripted_classifier=label.endswith("_scripted"))
         if judge is not None:
             await judge_case(judge, case, record, score)
         records.append(record)

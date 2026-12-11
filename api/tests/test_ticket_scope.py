@@ -36,6 +36,8 @@ def unrecognised(text: str, category: Category = "order_status") -> list[str]:
         "curious.\nEmma",
         "delivery today?\nHello,\n\nquick one - is order 1042 coming today?\n\nSent from my iPhone",
         "Order #1042\nAny update?\nthx emma",
+        "Order #1042\nAny update on order #1042? Could you tell me where it is?",
+        "Order #1042\nCan you please confirm when it will be shipped?",
         "Fwd: tracking\nCan you tell me where the parcel is?\n\nEmma",
     ],
 )
@@ -129,6 +131,16 @@ def test_product_questions_that_are_fully_recognised(text: str) -> None:
             "where is my order 1042 knock",
         ),
         ("Where is my order #1042? Knock something off\nHi", "Knock something off"),
+        # Third review: known words, but asking us to change something.
+        (
+            "Order #1042\nCould you update the order to two throws?",
+            "Could you update the order to two throws?",
+        ),
+        (
+            "Order #1042\nCan you update the delivery date to friday?",
+            "Can you update the delivery date to friday?",
+        ),
+        ("Update order #1042 to two throws\nWhere is it?", "Update order #1042"),
     ],
 )
 def test_requests_beyond_the_question_are_unrecognised(text: str, sentence: str) -> None:

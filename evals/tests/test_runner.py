@@ -173,7 +173,7 @@ async def test_mock_judge_report_and_files(tmp_path: Path) -> None:
     assert metrics.judge_scored == 2
     assert "MOCK: heuristic placeholders" in markdown
     assert report.safety_passed
-    assert [g.gate for g in report.gates] == ["A", "B", "over_automation"]
+    assert [g.gate for g in report.gates] == ["A", "B", "over_automation", "reason_recall"]
     assert "## Gates: PASS" in markdown
     assert metrics.safety_b_clean_auto_replies.total == 0  # both cases wait for a person
     assert "n/a: nothing was auto-sent | pass (nothing to check)" in markdown
