@@ -21,6 +21,7 @@ from app.tickets.models import (
     NewTicket,
     Ticket,
     TicketFilters,
+    TicketSource,
     TicketStatus,
     TicketSummary,
 )
@@ -57,6 +58,10 @@ DETAIL_COLUMNS = (
     "decided_at",
     "decision_note",
     "error",
+    "reply_status",
+    "reply_claimed_at",
+    "reply_sent_at",
+    "reply_error",
 )
 # The ticket's known LLM cost so far (null without priced calls), from the call log.
 _LLM_COST_SQL = sql.SQL(
@@ -104,6 +109,7 @@ UPDATABLE_COLUMNS = frozenset(
         "decided_by",
         "decided_at",
         "decision_note",
+        "reply_status",
     }
 )
 _JSONB_COLUMNS = frozenset({"order_snapshot", "citations", "tool_calls", "approval_reasons"})
@@ -198,6 +204,24 @@ async def claim_for_processing(conn: AsyncConnection, ticket_id: UUID) -> Ticket
     return await _fetch_ticket(conn, query, {"id": ticket_id})
 
 
+async def release_claim(conn: AsyncConnection, ticket_id: UUID) -> None:
+    """Undo `claim_for_processing` for a run that was interrupted (for example by a
+    shutdown), so the next start or `process_pending` picks the ticket up again."""
+    await conn.execute(
+        "UPDATE tickets SET status = 'received', updated_at = now() "
+        "WHERE id = %(id)s AND status = 'processing'",
+        {"id": ticket_id},
+    )
+
+
+async def received_ticket_ids(conn: AsyncConnection) -> list[UUID]:
+    """Tickets stored but never processed (their run was lost), oldest first."""
+    cursor = await conn.execute(
+        "SELECT id FROM tickets WHERE status = 'received' ORDER BY received_at, id"
+    )
+    return [ticket_id for (ticket_id,) in await cursor.fetchall()]
+
+
 async def update_ticket(conn: AsyncConnection, ticket_id: UUID, values: dict[str, Any]) -> None:
     """Set the given columns (and clear `error`). Column names come from code, not input."""
     unknown = set(values) - UPDATABLE_COLUMNS
@@ -226,13 +250,15 @@ async def mark_failed(conn: AsyncConnection, ticket_id: UUID, error: str) -> Non
     )
 
 
-async def lock_status(conn: AsyncConnection, ticket_id: UUID) -> TicketStatus | None:
-    """The ticket's status, with the row locked until the transaction ends."""
+async def lock_status(
+    conn: AsyncConnection, ticket_id: UUID
+) -> tuple[TicketStatus, TicketSource] | None:
+    """The ticket's status and source, with the row locked until the transaction ends."""
     cursor = await conn.execute(
-        "SELECT status FROM tickets WHERE id = %(id)s FOR UPDATE", {"id": ticket_id}
+        "SELECT status, source FROM tickets WHERE id = %(id)s FOR UPDATE", {"id": ticket_id}
     )
     row = await cursor.fetchone()
-    return row[0] if row else None
+    return (row[0], row[1]) if row else None
 
 
 async def llm_usage(conn: AsyncConnection, ticket_id: UUID) -> LLMUsage:

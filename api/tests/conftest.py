@@ -1,11 +1,18 @@
 import asyncio
 import os
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from uuid import uuid4
 
 import psycopg
 import pytest
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
 
 from app.config import get_settings
+from app.migrate import MIGRATIONS_DIR, run_migrations
 
 if sys.platform == "win32":
     # psycopg's async mode cannot run on Windows' default ProactorEventLoop.
@@ -31,3 +38,24 @@ def database_url() -> str:
             pytest.fail(reason)
         pytest.skip(reason)
     return url
+
+
+@contextmanager
+def scratch_database(database_url: str, migrations_dir: Path = MIGRATIONS_DIR) -> Iterator[str]:
+    """A new, migrated database on the same server, dropped afterwards. Yields its URL.
+
+    For tests that must see every row of a table (an outbox claim takes any pending
+    reply) or that would otherwise leave sendable replies in a developer's database.
+    """
+    name = f"copilot_test_{uuid4().hex[:12]}"
+    with psycopg.connect(database_url, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+    try:
+        url = make_conninfo(database_url, dbname=name)
+        run_migrations(url, migrations_dir)
+        yield url
+    finally:
+        with psycopg.connect(database_url, autocommit=True) as admin:
+            admin.execute(
+                sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name))
+            )

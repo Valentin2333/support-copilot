@@ -20,9 +20,14 @@ TicketStatus = Literal[
 ]
 TicketSource = Literal["demo", "n8n", "test_form", "eval"]
 DecisionActionColumn = Literal["auto", "approve", "edit", "reject"]
+# Delivery of the final reply through the outbox (app/outbox). 'none': nothing to send.
+ReplyStatus = Literal["none", "pending", "sending", "sent", "failed"]
 
 MAX_BODY_CHARS = 20_000
-_EMAIL_SHAPE = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+EMAIL_SHAPE = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+MAX_EMAIL_CHARS = 254
+MAX_NAME_CHARS = 200
+MAX_SUBJECT_CHARS = 500
 
 
 class NewTicket(BaseModel):
@@ -31,9 +36,9 @@ class NewTicket(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     message_id: str = Field(min_length=1, max_length=255)
-    customer_email: str = Field(max_length=254, pattern=_EMAIL_SHAPE)
-    customer_name: str | None = Field(default=None, max_length=200)
-    subject: str = Field(max_length=500)
+    customer_email: str = Field(max_length=MAX_EMAIL_CHARS, pattern=EMAIL_SHAPE)
+    customer_name: str | None = Field(default=None, max_length=MAX_NAME_CHARS)
+    subject: str = Field(max_length=MAX_SUBJECT_CHARS)
     body: str = Field(min_length=1, max_length=MAX_BODY_CHARS)
     source: TicketSource
     received_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
@@ -131,6 +136,16 @@ class Ticket(TicketSummary):
     decided_at: datetime | None
     decision_note: str | None
     error: str | None
+    reply_status: ReplyStatus = Field(
+        description="Delivery of final_reply: none (nothing to send), pending, sending, "
+        "sent or failed. Only tickets from the webhook (n8n, test_form) are ever sent."
+    )
+    reply_claimed_at: datetime | None = Field(
+        description="When the sender claimed the reply; a retry of a reply stuck in "
+        "'sending' is allowed 15 minutes after this."
+    )
+    reply_sent_at: datetime | None
+    reply_error: str | None = Field(description="The sender's short error when 'failed'.")
     llm_usage: LLMUsage | None = Field(
         default=None, description="Filled in by the detail endpoint."
     )

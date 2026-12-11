@@ -39,6 +39,13 @@ WHERE received_at >= %(since)s AND received_at <= %(until)s
 GROUP BY 1
 """
 
+TICKETS_BY_REPLY_STATUS_SQL = """
+SELECT reply_status AS key, count(*) AS n
+FROM tickets
+WHERE received_at >= %(since)s AND received_at <= %(until)s
+GROUP BY reply_status
+"""
+
 # Turnaround counts only decisions made by a person, from when the ticket was created.
 APPROVALS_SQL = """
 SELECT count(*) FILTER (WHERE decision_action = 'auto')    AS auto_approved,
@@ -161,7 +168,15 @@ async def ticket_stats(conn: AsyncConnection, params: dict[str, Any]) -> TicketS
     by_category = {
         row["key"]: row["n"] for row in await _all(conn, TICKETS_BY_CATEGORY_SQL, params)
     }
-    return TicketStats(total=sum(by_status.values()), by_status=by_status, by_category=by_category)
+    by_reply_status = {
+        row["key"]: row["n"] for row in await _all(conn, TICKETS_BY_REPLY_STATUS_SQL, params)
+    }
+    return TicketStats(
+        total=sum(by_status.values()),
+        by_status=by_status,
+        by_category=by_category,
+        by_reply_status=by_reply_status,
+    )
 
 
 def approval_stats(row: dict[str, Any]) -> ApprovalStats:

@@ -1,5 +1,6 @@
 """FastAPI application: wiring, lifespan, health endpoints and routers."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -10,12 +11,18 @@ from app.agent.factory import create_ticket_agent
 from app.config import Settings, get_settings
 from app.db import create_pool
 from app.health import LivenessResponse, ReadinessResponse, check_readiness
+from app.intake.routes import router as intake_router
+from app.intake.runner import IntakeRunner
+from app.intake.signing import MIN_SECRET_CHARS, signing_secret
 from app.llm.call_log import PostgresCallLog, llm_call_logging
 from app.orders.provider import OrdersProvider, SeedOrdersProvider
 from app.orders.routes import router as mock_shopify_router
+from app.outbox.routes import router as outbox_router
 from app.rag.routes import router as policies_router
 from app.stats.routes import router as stats_router
 from app.tickets.routes import router as tickets_router
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(
@@ -32,10 +39,17 @@ def create_app(
         await pool.open(wait=False)
         app.state.pool = pool
         app.state.agent = create_ticket_agent(pool, settings, orders)
+        runner = IntakeRunner(pool, app.state.agent, settings.intake_max_concurrency)
+        app.state.intake = runner
+        warn_if_signing_is_off(settings)
         try:
             # Every LLM call made while the API runs is logged to llm_calls.
             async with llm_call_logging(PostgresCallLog(pool), settings):
-                yield
+                runner.recover_in_background()
+                try:
+                    yield
+                finally:
+                    await runner.close()
         finally:
             await pool.close()
 
@@ -53,8 +67,19 @@ def create_app(
     app.include_router(policies_router)
     app.include_router(tickets_router)
     app.include_router(stats_router)
+    app.include_router(intake_router)
+    app.include_router(outbox_router)
     app.include_router(mock_shopify_router)
     return app
+
+
+def warn_if_signing_is_off(settings: Settings) -> None:
+    if signing_secret(settings) is None:
+        logger.warning(
+            "WEBHOOK_SECRET is unset or shorter than %d characters: the webhook and outbox "
+            "endpoints answer 503 until it is set",
+            MIN_SECRET_CHARS,
+        )
 
 
 async def liveness() -> LivenessResponse:

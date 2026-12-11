@@ -1,10 +1,15 @@
 """Ticket use cases: create, process with the agent, decide, read.
 
-These are the functions other parts of the system call: the signed webhook (milestone 6)
-calls `create_ticket` then `process_ticket`; the dashboard reads tickets and posts
-decisions through `decide_ticket`.
+These are the functions other parts of the system call: the signed webhook
+(app/intake) calls `create_ticket`, then `process_ticket` in the background; the
+dashboard reads tickets and posts decisions through `decide_ticket`.
+
+Approving a reply (automatically or by a person) also queues it for sending: the same
+UPDATE sets `reply_status = 'pending'` (see `reply_status_for`), and the outbox
+(app/outbox) hands it to n8n from there.
 """
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from typing import Any
@@ -17,7 +22,15 @@ from app.agent.graph import AgentNodeError, AgentOutcome, NotAwaitingApproval, T
 from app.agent.schemas import HumanDecision, TicketInput
 from app.llm.call_log import ticket_scope
 from app.tickets import repository
-from app.tickets.models import CreateTicketResult, NewTicket, Ticket, TicketFilters, TicketPage
+from app.tickets.models import (
+    CreateTicketResult,
+    NewTicket,
+    ReplyStatus,
+    Ticket,
+    TicketFilters,
+    TicketPage,
+    TicketSource,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +38,9 @@ POOL_TIMEOUT_SECONDS = 5.0
 # Who decided when no person was involved. Real staff identities arrive with auth.
 AUTO_DECIDER = "policy_gate"
 DEFAULT_STAFF_DECIDER = "staff"
+# Replies are emailed only to customers who wrote in through the signed webhook. Demo and
+# eval tickets have made-up addresses and are never sent (a database constraint agrees).
+SENDABLE_SOURCES: frozenset[TicketSource] = frozenset({"n8n", "test_form"})
 
 
 class TicketNotFound(LookupError):
@@ -60,6 +76,8 @@ async def process_ticket(pool: AsyncConnectionPool, agent: TicketAgent, ticket_i
 
     A ticket in any other state is returned unchanged, so calling this twice is safe.
     On failure the ticket becomes 'failed' with a short, safe error and no reply.
+    If the run is cancelled (the API shuts down), the ticket goes back to 'received',
+    so the next start picks it up again.
     """
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
         claimed = await repository.claim_for_processing(conn, ticket_id)
@@ -70,6 +88,10 @@ async def process_ticket(pool: AsyncConnectionPool, agent: TicketAgent, ticket_i
         # Every LLM call of this run is logged against the ticket.
         with ticket_scope(str(ticket_id)):
             outcome = await agent.start(ticket_input(claimed))
+    except asyncio.CancelledError:
+        # Shielded: the release must finish even though this task is being cancelled.
+        await asyncio.shield(_release(pool, ticket_id))
+        raise
     except AgentNodeError as error:
         return await _fail(pool, ticket_id, error.safe_message)
     except Exception as error:
@@ -79,8 +101,16 @@ async def process_ticket(pool: AsyncConnectionPool, agent: TicketAgent, ticket_i
         return await _fail(pool, ticket_id, f"agent run failed ({type(error).__name__})")
 
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
-        await repository.update_ticket(conn, ticket_id, outcome_columns(outcome))
+        await repository.update_ticket(conn, ticket_id, outcome_columns(outcome, claimed.source))
         return await _require_ticket(conn, ticket_id)
+
+
+async def received_ticket_ids(
+    pool: AsyncConnectionPool, wait_seconds: float = POOL_TIMEOUT_SECONDS
+) -> list[UUID]:
+    """Tickets whose processing never started or was interrupted, oldest first."""
+    async with pool.connection(timeout=wait_seconds) as conn:
+        return await repository.received_ticket_ids(conn)
 
 
 async def decide_ticket(
@@ -102,19 +132,20 @@ async def decide_ticket(
     and is refused, so a ticket can never stay stuck or be decided twice.
     """
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn, conn.transaction():
-        status = await repository.lock_status(conn, ticket_id)
-        if status is None:
+        locked = await repository.lock_status(conn, ticket_id)
+        if locked is None:
             raise TicketNotFound(str(ticket_id))
+        status, source = locked
         if status != "awaiting_approval":
             raise TicketNotAwaitingApproval(status)
         try:
             outcome = await agent.resume(str(ticket_id), decision, decided_by)
         except NotAwaitingApproval:
             outcome = await _finished_outcome(agent, ticket_id)
-            await repository.update_ticket(conn, ticket_id, decision_columns(outcome))
+            await repository.update_ticket(conn, ticket_id, decision_columns(outcome, source))
             logger.warning("Ticket %s: row repaired from its finished agent run", ticket_id)
         else:
-            await repository.update_ticket(conn, ticket_id, decision_columns(outcome))
+            await repository.update_ticket(conn, ticket_id, decision_columns(outcome, source))
             return await _require_ticket(conn, ticket_id)
     # Only reached after a repair, once the repaired row is committed.
     raise TicketNotAwaitingApproval(
@@ -132,14 +163,19 @@ async def _finished_outcome(agent: TicketAgent, ticket_id: UUID) -> AgentOutcome
     return outcome
 
 
-def decision_columns(outcome: AgentOutcome) -> dict[str, Any]:
-    """The ticket columns for a run finished by a staff decision, read from the graph."""
+def decision_columns(outcome: AgentOutcome, source: TicketSource) -> dict[str, Any]:
+    """The ticket columns for a run finished by a staff decision, read from the graph.
+
+    An approved (or edited) reply is queued for sending in the same UPDATE.
+    """
     decision = outcome.state.get("human_decision")
     if decision is None:
         raise TicketStateError("the finished run has no human decision")
+    final_reply = outcome.state.get("final_reply")
     return {
         "status": outcome.status,
-        "final_reply": outcome.state.get("final_reply"),
+        "final_reply": final_reply,
+        "reply_status": reply_status_for(outcome.status, source, final_reply),
         "decision_action": decision["action"],
         "decided_by": decision["decided_by"],
         "decided_at": datetime.fromisoformat(decision["decided_at"]),
@@ -195,8 +231,18 @@ def ticket_input(ticket: Ticket) -> TicketInput:
     )
 
 
-def outcome_columns(outcome: AgentOutcome) -> dict[str, Any]:
-    """The ticket columns for a finished or paused agent run."""
+def reply_status_for(status: str, source: TicketSource, final_reply: str | None) -> ReplyStatus:
+    """'pending' (queue the reply for sending) only for an approved reply to a webhook
+    ticket. This is the one place that decides whether a reply will be emailed."""
+    approved = status in ("auto_approved", "approved") and bool(final_reply)
+    return "pending" if approved and source in SENDABLE_SOURCES else "none"
+
+
+def outcome_columns(outcome: AgentOutcome, source: TicketSource) -> dict[str, Any]:
+    """The ticket columns for a finished or paused agent run.
+
+    An auto-approved reply is queued for sending in the same UPDATE.
+    """
     state = outcome.state
     columns: dict[str, Any] = {
         "status": outcome.status,
@@ -212,10 +258,13 @@ def outcome_columns(outcome: AgentOutcome) -> dict[str, Any]:
         "approval_required": state.get("approval_required"),
         "approval_reasons": state.get("approval_reasons", []),
         "final_reply": None,
+        "reply_status": "none",
     }
     if outcome.status == "auto_approved":
+        final_reply = state.get("final_reply")
         columns |= {
-            "final_reply": state.get("final_reply"),
+            "final_reply": final_reply,
+            "reply_status": reply_status_for(outcome.status, source, final_reply),
             "decision_action": "auto",
             "decided_by": AUTO_DECIDER,
             "decided_at": datetime.now(UTC),
@@ -228,6 +277,15 @@ async def _require_ticket(conn: AsyncConnection, ticket_id: UUID) -> Ticket:
     if ticket is None:
         raise TicketNotFound(str(ticket_id))
     return ticket
+
+
+async def _release(pool: AsyncConnectionPool, ticket_id: UUID) -> None:
+    try:
+        async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
+            await repository.release_claim(conn, ticket_id)
+    except Exception as error:
+        # The ticket stays 'processing'; the runbook explains how to recover it.
+        logger.error("Could not release interrupted ticket %s: %s", ticket_id, type(error).__name__)
 
 
 async def _fail(pool: AsyncConnectionPool, ticket_id: UUID, message: str) -> Ticket:
