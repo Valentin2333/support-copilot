@@ -88,7 +88,8 @@
         100
       ],
       "notes": "Skips Auto-Submitted, Precedence bulk/junk/list/auto_reply, mailer-daemon and postmaster mail.",
-      "notesInFlow": true
+      "notesInFlow": true,
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {},

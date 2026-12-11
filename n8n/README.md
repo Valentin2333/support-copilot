@@ -146,12 +146,12 @@ Re-send it by hand instead:
 3. Post it with the signing script from the [runbook](../docs/runbooks/intake.md#sign-a-request-by-hand). Replace its last part with:
 
    ```python
-   payload = json.load(open("failed-email.json", encoding="utf-8"))
+   payload = json.load(open(sys.argv[1], encoding="utf-8"))
    response = signed_post("/webhooks/email", payload)
    print(response.status_code, response.json())
    ```
 
-   Run it from `api/` with `WEBHOOK_SECRET` set in the shell: `uv run python sign_request.py`. Keep `"source": "n8n"` so the approved reply is emailed like any other.
+   (Add `import sys` at the top.) Run it from `api/` with `WEBHOOK_SECRET` set in the shell, passing the file's full path: `uv run python sign_request.py /path/outside/the/repo/failed-email.json`. Keep `"source": "n8n"` so the approved reply is emailed like any other.
 
 Expect `202` with `"created": true`. If the email did reach the API after all, the answer is `200` with `"created": false`: the `message_id` makes this safe to repeat. Delete `failed-email.json` afterwards.
 

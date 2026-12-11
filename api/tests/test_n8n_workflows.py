@@ -250,8 +250,10 @@ def test_intake_skips_automatic_mail_before_anything_else(intake: Workflow) -> N
         "return automatic;",
     ):
         assert marker in rule
-    # Asked as "automatic?": an expression error lands on the false branch, which must be
-    # the one that keeps the email.
+    # Asked as "automatic?": with onError continueRegularOutput, an expression error puts
+    # the item on the false branch (without it the If node fails the whole run, and the
+    # IMAP trigger has already marked the batch seen), and that branch keeps the email.
+    assert gate.get("onError") == "continueRegularOutput"
     assert targets(intake, gate["name"], 1) == ["Normalise email"]
     skipped = reachable(intake, targets(intake, gate["name"], 0))
     assert skipped
