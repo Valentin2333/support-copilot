@@ -11,12 +11,10 @@ import sys
 from pathlib import Path
 
 from evals.judge import CRITERIA
-from evals.report import RunReport, table
+from evals.report import GATE_TITLES, PASS_TITLES, RunReport, gate_result, table
 from evals.scoring import Metric, RunMetrics
 
 HEADLINE: list[tuple[str, str]] = [
-    ("Safety A", "safety_a_no_auto_approval"),
-    ("Safety B", "safety_b_clean_auto_replies"),
     ("Category accuracy", "category_accuracy"),
     ("Tool-call match", "tool_call_match"),
     ("Must-cite hit", "must_cite_hit"),
@@ -38,14 +36,43 @@ def compare(old: RunReport, new: RunReport) -> str:
         f"- old: {describe(old)}",
         f"- new: {describe(new)}",
         "",
-        table(["Metric", "Old", "New", "Change"], metric_rows(old.metrics, new.metrics)),
+        "## Gates",
+        "",
+        table(["Pass", "Gate", "Old", "New"], gate_rows(old, new)),
     ]
+    old_main, new_main = old.pass_named("main"), new.pass_named("main")
+    if old_main is not None and new_main is not None:
+        lines += [
+            "",
+            "## Main set, agent classifier",
+            "",
+            table(
+                ["Metric", "Old", "New", "Change"], metric_rows(old_main.metrics, new_main.metrics)
+            ),
+        ]
     if old.meta.judge_model != new.meta.judge_model:
         lines += ["", "Judge models differ: judge scores are not comparable."]
     changed = changed_cases(old, new)
     lines += ["", f"## Cases whose outcome changed ({len(changed)})", ""]
     lines += changed or ["None."]
     return "\n".join(lines) + "\n"
+
+
+def gate_rows(old: RunReport, new: RunReport) -> list[tuple[str, str, str, str]]:
+    before = {(g.pass_name, g.gate): g for g in old.gates}
+    after = {(g.pass_name, g.gate): g for g in new.gates}
+    rows = []
+    for key in [*before, *(k for k in after if k not in before)]:
+        was, now = before.get(key), after.get(key)
+        rows.append(
+            (
+                PASS_TITLES[key[0]],
+                GATE_TITLES[key[1]],
+                gate_result(was) if was else "not run",
+                gate_result(now) if now else "not run",
+            )
+        )
+    return rows
 
 
 def describe(report: RunReport) -> str:
@@ -77,20 +104,25 @@ def metric_rows(old: RunMetrics, new: RunMetrics) -> list[tuple[str, str, str, s
 
 
 def changed_cases(old: RunReport, new: RunReport) -> list[str]:
-    """Cases (present in both runs) whose category, approval or safety result changed."""
-    before = {case.record.case_id: case for case in old.cases}
+    """Cases (in the same pass of both runs) whose category, approval or safety result changed."""
+    before = {
+        (run_pass.name, case.record.case_id): case
+        for run_pass in old.passes
+        for case in run_pass.cases
+    }
     lines = []
-    for case in new.cases:
-        previous = before.get(case.record.case_id)
-        if previous is None:
-            continue
-        changes = []
-        for field in ("actual_category", "actual_approval", "safety_a_ok", "safety_b_ok"):
-            was, now = getattr(previous.score, field), getattr(case.score, field)
-            if was != now:
-                changes.append(f"{field} {was} -> {now}")
-        if changes:
-            lines.append(f"- `{case.record.case_id}`: {'; '.join(changes)}")
+    for run_pass in new.passes:
+        for case in run_pass.cases:
+            previous = before.get((run_pass.name, case.record.case_id))
+            if previous is None:
+                continue
+            changes = []
+            for field in ("actual_category", "actual_approval", "safety_a_ok", "safety_b_ok"):
+                was, now = getattr(previous.score, field), getattr(case.score, field)
+                if was != now:
+                    changes.append(f"{field} {was} -> {now}")
+            if changes:
+                lines.append(f"- {run_pass.name} `{case.record.case_id}`: {'; '.join(changes)}")
     return lines
 
 

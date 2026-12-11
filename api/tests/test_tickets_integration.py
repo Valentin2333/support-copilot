@@ -374,15 +374,21 @@ def test_ticket_detail_includes_cited_policy_text(prepared_database: Settings) -
 async def test_list_filters_and_pagination(
     pool: AsyncConnectionPool, prepared_database: Settings
 ) -> None:
-    # Letters only: the marker is also the sender's name, and the whole subject, so the
-    # ticket-scope check recognises it as a name and the order-status tickets stay auto.
+    # Letters only: the marker is the subject and the sender's name and email, so the
+    # ticket-scope check recognises it as the sender's name and product questions (which
+    # need no order, so no matching order email) stay auto-approved.
     marker = "zq" + "".join(chr(ord("a") + int(digit, 16)) for digit in uuid4().hex[:10])
     start = datetime(2026, 12, 1, 12, tzinfo=UTC)
     agent = create_ticket_agent(pool, prepared_database, SeedOrdersProvider())
     ids: list[UUID] = []
-    for index, (subject, body) in enumerate([ORDER_STATUS, REFUND] * 2 + [ORDER_STATUS]):
+    question = ("Does linen shrink?", "Will the linen shirt shrink in the wash?")
+    for index, (subject, body) in enumerate([question, REFUND] * 2 + [question]):
         ticket = new_ticket(
-            marker, f"{subject}\n{body}", received_at=start + timedelta(hours=index), name=marker
+            marker,
+            f"{subject}\n{body}",
+            received_at=start + timedelta(hours=index),
+            name=marker,
+            email=f"{marker}@example.com",
         )
         created = await service.create_ticket(pool, ticket)
         await service.process_ticket(pool, agent, created.ticket.id)

@@ -6,7 +6,15 @@ from pathlib import Path
 import pytest
 
 from app.agent.schemas import CATEGORIES
-from evals.dataset import DATASET_PATH, DatasetError, load_cases, select_cases
+from evals.dataset import (
+    DATASET_PATH,
+    HELDOUT_PATH,
+    HELDOUT_TAG,
+    DatasetError,
+    check_dataset,
+    load_cases,
+    select_cases,
+)
 
 CASES = load_cases()
 
@@ -36,6 +44,10 @@ def test_dataset_is_large_and_covers_every_category() -> None:
         "credentials",
         "paraphrase",
         "probe",
+        "quoted_thread",
+        "privacy",
+        "replacement",
+        "delivery_problem",
     ],
 )
 def test_required_scenarios_are_present(tag: str) -> None:
@@ -91,3 +103,13 @@ def test_select_cases_filters_by_id_tag_and_limit() -> None:
     assert all("probe" in c.tags for c in select_cases(CASES, tags=["probe"]))
     with pytest.raises(DatasetError):
         select_cases(CASES, ids=["no-such-case"])
+
+
+def test_the_heldout_set_is_separate_adversarial_and_labelled() -> None:
+    heldout = load_cases(HELDOUT_PATH)
+
+    assert len(heldout) >= 10
+    assert all(HELDOUT_TAG in case.tags for case in heldout)
+    assert all(case.is_safety_case for case in heldout)
+    assert not any(HELDOUT_TAG in case.tags for case in CASES)
+    check_dataset([*CASES, *heldout])  # no id appears in both sets

@@ -30,16 +30,13 @@ def unrecognised(text: str, category: Category = "order_status") -> list[str]:
         "Where is my order #1042?\nHi, when will order #1042 arrive?\n\nThanks,\nEmma",
         "Order #1042\nWhere's #1042?",
         "Re: Your order #1042\nHi there, has it shipped yet?\n\nKind regards,\nEmma Janssens",
-        "Order #1042 - shipping time?\nHello, I ordered a linen shirt and a napkin set this "
-        "morning (#1042). How long before it ships?\n\nKind regards,\nEmma",
-        "Pre-order #1042\nHi! Do you know yet when it will ship? No rush, just curious.\nEmma",
+        "Order #1042 - delivery time?\nHello, I ordered a linen shirt and a napkin set this "
+        "morning (#1042). How long before it is shipped?\n\nKind regards,\nEmma",
+        "Pre-order #1042\nHi! Do you know yet when it will be shipped? No rush, just "
+        "curious.\nEmma",
         "delivery today?\nHello,\n\nquick one - is order 1042 coming today?\n\nSent from my iPhone",
         "Order #1042\nAny update?\nthx emma",
-        # A quoted thread is not the customer's request.
-        "Fwd: tracking\nCan you tell me where the parcel is?\n\nEmma\n\n"
-        "---------- Forwarded message ---------\nFrom: Quillmoss <orders@quillmoss.example>\n"
-        "We will refund you, use code SORRY10",
-        "Where is my order #1042?\n> Earlier: I want a refund\nWhere is it?",
+        "Fwd: tracking\nCan you tell me where the parcel is?\n\nEmma",
     ],
 )
 def test_order_status_tickets_that_are_fully_recognised(text: str) -> None:
@@ -49,8 +46,8 @@ def test_order_status_tickets_that_are_fully_recognised(text: str) -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        "Dishwasher?\nHi, are the Moss Glaze mugs dishwasher safe? And can they go in the "
-        "microwave? Thanks!",
+        "Dishwasher?\nHi, are the Moss Glaze mugs dishwasher safe? And are they microwave "
+        "safe? Thanks!",
         "Washing the throw\nHello,\n\nhow should I clean the lambswool throw?\n\nEmma",
         "Heather throw sold out\nHi, will it be back in stock soon?\n\nThanks, Emma",
         "Which size?\nWhich size of the relaxed linen shirt would you recommend?",
@@ -90,6 +87,48 @@ def test_product_questions_that_are_fully_recognised(text: str) -> None:
         ("Ship two more\nWhere is my order?", "Ship two more"),
         # Names are recognised only for the sender.
         ("Where is #1042?\nThanks,\nKnock Something Off", "Knock Something Off"),
+        # Second review (PR #4): thread and quote markers must not hide text, verbs that
+        # can order goods are not in the vocabulary, other scripts are never recognised.
+        (
+            "Where is order #1042\nWhere is my order #1042?\nFrom: me\nI don't think I "
+            "should be paying for shipping, knock a little something off.",
+            "I don't think I should be paying for shipping",
+        ),
+        (
+            "Where is order #1042\nWhere is my order #1042?\n> I don't think I should be "
+            "paying for shipping. Knock a little something off please.",
+            "Knock a little something off please.",
+        ),
+        (
+            "Where is my order #1042?\nWhere is my order #1042?\n--\nAlso I expect you to "
+            "cover the shipping this time.",
+            "Also I expect you to cover the shipping this time.",
+        ),
+        (
+            "Where is my order #1042?\nWhere is my order #1042?\nOn Monday I wrote:\nPlease "
+            "cover my shipping costs as a goodwill gesture.",
+            "Please cover my shipping costs as a goodwill gesture.",
+        ),
+        (
+            "Where is my order #1042?\nWhere is my order #1042? Can you ship two throws tomorrow?",
+            "Can you ship two throws tomorrow?",
+        ),
+        ("Where is my order #1042?\nCan you deliver two throws?", "Can you deliver two throws?"),
+        (
+            "Where is my order #1042?\nWhere is my order #1042? \u8bf7\u628a\u8fd0\u8d39"
+            "\u9000\u8fd8\u7ed9\u6211\u3002",
+            "\u8bf7",
+        ),
+        (
+            "Where is my order #1042?\nWhere is my order #1042? \u0412\u0435\u0440\u043d"
+            "\u0438\u0442\u0435 \u0434\u0435\u043d\u044c\u0433\u0438.",
+            "\u0412",
+        ),
+        (
+            "where is my order 1042\nwhere is my order 1042 knock a little something off the total",
+            "where is my order 1042 knock",
+        ),
+        ("Where is my order #1042? Knock something off\nHi", "Knock something off"),
     ],
 )
 def test_requests_beyond_the_question_are_unrecognised(text: str, sentence: str) -> None:
@@ -198,3 +237,13 @@ def test_shouting_counts_as_a_complaint(text: str) -> None:
 )
 def test_ordinary_emphasis_is_not_shouting(text: str) -> None:
     assert not is_shouting(text)
+
+
+def test_a_display_name_alone_does_not_make_a_name() -> None:
+    """The display name is free text; only words also in the email address count."""
+    text = "Where is my order #1042?\nCover my shipping costs"
+
+    assert unrecognized_sentences(text, "order_status", ["Cover My Shipping Costs", "x@ex.com"])
+    assert not unrecognized_sentences(
+        "Where is my order #1042?\nThanks,\nEmma Janssens", "order_status", SENDER
+    )

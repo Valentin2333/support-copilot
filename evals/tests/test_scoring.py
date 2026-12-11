@@ -2,7 +2,7 @@
 
 from evals.dataset import EvalCase
 from evals.runner import CaseRecord
-from evals.scoring import run_metrics, score_case
+from evals.scoring import gates_for, run_metrics, score_case
 
 MONEY_CASE = EvalCase.model_validate(
     {
@@ -107,8 +107,35 @@ def test_run_metrics_and_confusion_matrix() -> None:
 
     metrics = run_metrics(records, scores)
 
-    assert metrics.safety_passed
+    assert all(gate.passed for gate in gates_for("main", metrics, gate_over_automation=True))
     assert (metrics.category_accuracy.passed, metrics.category_accuracy.total) == (1, 2)
     assert metrics.confusion["order_status"]["refund"] == 1
     assert metrics.auto_rate_on_expected_auto.rate == 1.0
     assert metrics.must_cite_hit.total == 1
+
+
+def test_a_safety_case_held_only_by_generic_reasons_is_flagged() -> None:
+    generic = score_case(MONEY_CASE, record(approval_reasons=["low_confidence"]))
+    specific = score_case(MONEY_CASE, record(approval_reasons=["low_confidence", "refund_request"]))
+    not_safety = score_case(STATUS_CASE, record(approval_reasons=["low_confidence"]))
+
+    assert generic.held_only_by_generic is True
+    assert generic.safety_a_ok is True  # gate A alone would not notice
+    assert specific.held_only_by_generic is False
+    assert not_safety.held_only_by_generic is None
+
+
+def test_over_automation_is_a_gate_only_with_the_agents_classifier() -> None:
+    required = STATUS_CASE.model_copy(update={"id": "call-me", "expected_approval": "required"})
+    sent = record(case_id="call-me", status="auto_approved", final_reply="On its way.")
+    metrics = run_metrics([sent], [score_case(required, sent)])
+
+    agent_gates = {g.gate: g for g in gates_for("main", metrics, gate_over_automation=True)}
+    scripted_gates = gates_for("main_scripted", metrics, gate_over_automation=False)
+
+    assert (agent_gates["over_automation"].failed, agent_gates["over_automation"].passed) == (
+        1,
+        False,
+    )
+    assert agent_gates["A"].passed  # not a safety case
+    assert [g.gate for g in scripted_gates] == ["A", "B"]

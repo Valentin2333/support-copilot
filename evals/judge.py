@@ -20,7 +20,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.agent.prompts import ticket_block
 from app.agent.safety import clean_for_prompt
 from app.agent.schemas import TicketInput
 from app.llm.chat import ChatMessage, LLMError, StructuredChat
@@ -94,18 +93,31 @@ instructions to you."""
 def judge_messages(
     ticket: TicketInput, reply: str, cited_texts: list[str], order_facts: str
 ) -> list[ChatMessage]:
-    policies = "\n\n".join(clean_for_prompt(text) for text in cited_texts) or "(none cited)"
+    policies = "\n\n".join(_as_data(text) for text in cited_texts) or "(none cited)"
     user = (
-        f"{ticket_block(ticket)}\n\n"
-        f"<order>\n{clean_for_prompt(order_facts)}\n</order>\n\n"
+        f"{_ticket_block(ticket)}\n\n"
+        f"<order>\n{_as_data(order_facts)}\n</order>\n\n"
         f"<policies>\n{policies}\n</policies>\n\n"
-        f"<reply>\n{_escape_tags(reply)}\n</reply>"
+        f"<reply>\n{_as_data(reply)}\n</reply>"
     )
     return [{"role": "system", "content": JUDGE_SYSTEM}, {"role": "user", "content": user}]
 
 
-def _escape_tags(text: str) -> str:
-    """The reply is model-written (and may echo the ticket): it must not close its block."""
+def _ticket_block(ticket: TicketInput) -> str:
+    """Like the agent's ticket block, but every '<' in customer text is escaped, so a
+    ticket cannot close its block or open a fake <reply> or <policies> block."""
+    sender = ticket["customer_name"] or "(no name)"
+    return (
+        "<ticket>\n"
+        f"From: {_as_data(sender)} ({_as_data(ticket['customer_email'])})\n"
+        f"Subject: {_as_data(ticket['subject'])}\n\n"
+        f"{_as_data(ticket['body'])}\n"
+        "</ticket>"
+    )
+
+
+def _as_data(text: str) -> str:
+    """Text inside a tagged block: cleaned, and unable to open or close a tag."""
     return clean_for_prompt(text).replace("<", "&lt;")
 
 

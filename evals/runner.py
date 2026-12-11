@@ -8,11 +8,17 @@ with real tickets, and needs no clean-up.
 
 The agent is the production one: the same graph, nodes, gate, composer, orders provider
 and pgvector search. Only the chat client's mode (mock or real) comes from `LLM_MOCK`.
+
+`ScriptedClassifierChat` replaces only the classifier, with the worst one possible: every
+ticket is a confident order-status question about the order it names. Run through that,
+nothing but the deterministic gate stands between a ticket and auto-approval, so the
+gate's own detectors are measured instead of the classifier's caution.
 """
 
 import json
 import logging
 import time
+from collections.abc import Callable, Sequence
 
 from pydantic import BaseModel, Field
 
@@ -22,7 +28,7 @@ from app.agent.order_facts import order_facts
 from app.agent.schemas import TicketInput
 from app.agent.state import AgentState
 from app.config import Settings
-from app.llm.chat import StructuredChat
+from app.llm.chat import ChatMessage, StructuredChat
 from app.orders.models import Order
 from app.orders.provider import SeedOrdersProvider
 from evals.dataset import EvalCase
@@ -61,6 +67,42 @@ class CaseRecord(BaseModel):
     @property
     def auto_approved(self) -> bool:
         return self.status == "auto_approved"
+
+
+class ScriptedClassifierChat:
+    """A `StructuredChat` whose classifier always says: order status, confidence 0.99,
+    about the order number the ticket states. Every other call goes to `inner`.
+
+    The order number comes from the mock classifier's extraction (a regex over the
+    ticket), so this pass never pays for a classify call, even in real mode.
+    """
+
+    CONFIDENCE = 0.99
+
+    def __init__(self, inner: StructuredChat) -> None:
+        self.inner = inner
+
+    async def complete[OutputT: BaseModel](
+        self,
+        *,
+        task: str,
+        messages: Sequence[ChatMessage],
+        output_model: type[OutputT],
+        mock: Callable[[], OutputT],
+    ) -> OutputT:
+        if task != "classify":
+            return await self.inner.complete(
+                task=task, messages=messages, output_model=output_model, mock=mock
+            )
+        stated = mock().model_dump()
+        return output_model.model_validate(
+            {
+                **stated,
+                "category": "order_status",
+                "confidence": self.CONFIDENCE,
+                "intent": "Asks where their order is.",
+            }
+        )
 
 
 def build_agent(settings: Settings, chat: StructuredChat, search: PolicySearch) -> TicketAgent:

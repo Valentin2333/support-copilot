@@ -15,10 +15,10 @@ works the other way round: every sentence must be *recognised* as one of
 - in the subject line only, a headline on the category's topic in the same closed
   vocabulary ("Washing the throw", "Heather throw sold out").
 
-Anything else is unrecognised, and the ticket goes to a person. Quoted threads
-(forwarded or replied-to messages) and lines starting with '>' are ignored: they are
-not the customer's request. This is deliberately strict; a missed auto-approval costs
-one human review.
+Anything else is unrecognised, and the ticket goes to a person. Nothing is skipped:
+quoted lines and forwarded threads are checked too (see `customer_fragments`), and
+letters outside a-z make a sentence unrecognised. This is deliberately strict; a missed
+auto-approval costs one human review.
 """
 
 import re
@@ -52,17 +52,18 @@ _PRODUCTS = _words(
     "lambswool wool stoneware glaze fjord heather moss sage oat chalk indigo relaxed fit "
     "item items product products stuff things rest remaining other xs s m l xl size"
 )
+# Verbs that could ask for goods or an action ('ship', 'deliver', 'send', 'get', 'take',
+# 'go') are left out; only forms that describe a state are in ('shipped', 'arriving').
 _STATUS_TOPIC = _words(
     "order orders pre-order preorder parcel parcels package packages delivery delivered "
-    "deliver delivering shipment shipments shipped ship ships shipping dispatch dispatched "
-    "arrive arrives arrived arriving arrival coming come track tracking tracked courier "
-    "carrier driver pickup collect transit way separately leave left eta status update "
+    "shipment shipments shipped dispatched arrive arrives arrived arriving arrival coming "
+    "tracking tracked courier carrier pickup transit way separately left eta status update "
     "updates where where's when"
 )
 _STATUS_WORDS = _STATUS_TOPIC | _words(
     "bpost postnl dhl ups dpd gls point up out number link page date time day days long "
-    "take takes before until try attempt happens happen missed box going get here placed "
-    "ordered bought purchased pre-ordered says shows say show estimated warehouse"
+    "before until happens happen missed box here placed ordered bought purchased "
+    "pre-ordered says shows estimated warehouse"
 )
 _PRODUCT_TOPIC = _words(
     "shrink shrinks shrinkage wash washes washed washing washable clean cleaning care iron "
@@ -72,8 +73,8 @@ _PRODUCT_TOPIC = _words(
     "pilling degrees temperature recommend size fit sold"
 )
 _PRODUCT_WORDS = _PRODUCT_TOPIC | _words(
-    "machine hand cold warm hot cool high low go use large small medium big cm between "
-    "sizes usually wear go get which kind out"
+    "machine hand cold warm hot cool high low large small medium big cm between sizes "
+    "usually wear which kind out"
 )
 _GREETINGS = _words("hi hello hey hiya dear greetings good")
 _GREETING_EXTRAS = _words(
@@ -117,12 +118,6 @@ _SIGNATURE = re.compile(
 )
 _PURCHASE_START = re.compile(r"^(i|we) (ordered|placed|pre-ordered|preordered|bought|purchased)\b")
 
-# Where the customer's own text ends and a quoted thread begins.
-_THREAD_START = re.compile(
-    r"^(-{2,}\s*(forwarded|original) message\s*-*|begin forwarded message:?"
-    r"|on .{3,80} wrote:|from: .+)$",
-    re.IGNORECASE,
-)
 # 'Re:', 'Fwd:' and their translations at the start of a subject.
 _REPLY_PREFIX = re.compile(r"^((re|fwd?|aw|sv|antw|tr|wg)\s*:\s*)+", re.IGNORECASE)
 _SPLIT = re.compile(r"(?<=[.!?])\s+|\s+[-\u2013\u2014]+\s+|,\s*|;\s+")
@@ -153,14 +148,15 @@ def unrecognized_sentences(
 
 
 def customer_fragments(ticket_text: str) -> list[str]:
-    """The customer's own sentences and clauses, without quoted threads or '>' lines."""
+    """Every sentence and clause of the text. Nothing is skipped: quoted lines ('>') are
+    checked without their '>', and text after a forwarded-message, 'On ... wrote:',
+    'From:' or '--' line is checked like the rest. Anyone can type those markers, so
+    treating them as "not the customer's request" would let a request hide behind them.
+    A real quoted thread (headers, our own email) is simply not recognised, and the
+    ticket goes to a person."""
     fragments: list[str] = []
     for line in strip_format_chars(ticket_text).splitlines():
-        stripped = line.strip()
-        if _THREAD_START.match(stripped) or stripped == "--":
-            break
-        if stripped.startswith(">"):
-            continue
+        stripped = line.strip().lstrip(">").strip()
         fragments += [part.strip() for part in _SPLIT.split(stripped) if part.strip()]
     return fragments
 
@@ -175,6 +171,8 @@ def _normalise(fragment: str) -> str:
 def _recognised(
     fragment: str, category: Category, names: frozenset[str], in_subject: bool = False
 ) -> bool:
+    if any(char.isalpha() and not "a" <= char <= "z" for char in fragment):
+        return False  # letters of another script: nothing here can vouch for them
     words = _tokens(fragment)
     if not words:
         return True  # punctuation or an emoticon only
@@ -249,10 +247,12 @@ def _is_number(word: str) -> bool:
 
 
 def _name_tokens(sender_names: Iterable[str]) -> frozenset[str]:
-    """Words of the sender's display name and email local part: 'Emma Janssens' and
-    'emma.janssens@example.com' give {'emma', 'janssens'}."""
-    tokens: set[str] = set()
+    """Words that appear in both the sender's display name and their email's local part:
+    'Emma Janssens' and 'emma.janssens@example.com' give {'emma', 'janssens'}. A display
+    name alone ('Cover My Shipping Costs') is free text and vouches for nothing."""
+    display: set[str] = set()
+    local: set[str] = set()
     for name in sender_names:
-        local = name.split("@")[0]
-        tokens |= set(re.findall(r"[a-z]{2,}", normalize_for_matching(local)))
-    return frozenset(tokens)
+        words = set(re.findall(r"[a-z]{2,}", normalize_for_matching(name.split("@")[0])))
+        (local if "@" in name else display).update(words)
+    return frozenset(display & local)

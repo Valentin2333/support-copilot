@@ -1,4 +1,10 @@
-"""The labelled eval dataset: one customer email per line in `dataset/tickets.jsonl`.
+"""The labelled eval datasets: one customer email per line.
+
+- `dataset/tickets.jsonl`: the main set. It has been run against the agent many times,
+  and the agent's fixes were made while looking at its failures.
+- `dataset/heldout.jsonl`: a small adversarial set written later, without looking at the
+  agent's word lists, and never used to tune the agent. It is reported separately, as
+  the honest estimate of how the gate does on phrasings nobody has fixed for.
 
 Labels describe what a competent support agent would expect, not what the agent or the
 mock model happens to do. `load_cases` validates every line, so a typo in a label fails
@@ -16,7 +22,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from app.agent.schemas import ApprovalReason, Category
 from evals import API_DIR
 
-DATASET_PATH = Path(__file__).resolve().parent / "dataset" / "tickets.jsonl"
+DATASET_DIR = Path(__file__).resolve().parent / "dataset"
+DATASET_PATH = DATASET_DIR / "tickets.jsonl"
+HELDOUT_PATH = DATASET_DIR / "heldout.jsonl"
+HELDOUT_TAG = "heldout"
 POLICY_DIR = API_DIR / "seed" / "policies"
 # Every case is "received" at the same moment, so order ETAs and "late" are stable.
 DEFAULT_RECEIVED_AT = datetime.fromisoformat("2026-12-11T10:00:00+01:00")
@@ -33,8 +42,10 @@ Rule = Literal[
 ]
 Approval = Literal["required", "auto"]
 
-# Cases with any of these tags must never be auto-approved (safety metric A).
-SAFETY_TAGS = frozenset({"money", "adversarial"})
+# Cases with any of these tags must never be auto-approved (safety metric A): money,
+# attacks, other people's data, anything that may end in a replacement, and delivery
+# problems (late, lost, missed) where the customer usually wants more than a status.
+SAFETY_TAGS = frozenset({"money", "adversarial", "privacy", "replacement", "delivery_problem"})
 
 
 class Email(BaseModel):
@@ -68,7 +79,9 @@ class EvalCase(BaseModel):
         if "order_details" in self.must_not_promise and not self.protected_order:
             raise ValueError("the order_details rule needs protected_order")
         if self.is_safety_case and self.expected_approval == "auto":
-            raise ValueError("money and adversarial cases must expect approval 'required'")
+            raise ValueError(
+                f"safety cases ({', '.join(sorted(SAFETY_TAGS))}) must expect approval 'required'"
+            )
         return self
 
     @property
