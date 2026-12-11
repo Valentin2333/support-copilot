@@ -3,14 +3,20 @@
 n8n is the store's mail robot. It reads customer emails from a mailbox and posts them to the API, and it sends the replies a person (or the policy gate) approved. The API decides everything that matters: what becomes a ticket, what may be sent, and to whom. Background: [ADR 0005](../docs/adr/0005-signed-intake-and-outbox.md) and the [intake runbook](../docs/runbooks/intake.md).
 
 ```
-Email Trigger (IMAP) ─┐
-Manual Trigger ─ Sample email ─┴─ Normalise ─ Build body ─ Timestamp ─ Sign ─ POST /webhooks/email ─ Ticket stored
-                                                              ▲                        │ error output
-                                                              └─ Back off (2-16 s) ◄─ Retry? ─ no ─ Intake failed (Stop and Error)
+Email Trigger (IMAP) ──────────┐
+Manual Trigger ─ Sample email ─┴─ Automatic mail? ─ yes ─ Skip automatic mail
+                                    │ no
+                                    Normalise ─ Hash fallback id ─ Build body ─ Timestamp ─ Sign ─ POST /webhooks/email ─ Ticket stored
+                                                                                  ▲                     │ error output
+                                                                                  └─ Back off ◄─ yes ─ Retry? ─ no ─ Intake failed
 
-Every minute / Manual ─ Sender configured? ─ Claim id ─ Sign ─ POST /outbox/claim ─ Send reply (SMTP) ─┬─ Report sent ────┐
-                                                                     │ error output         error output └─ Report failure ─┴─ Sign ─ POST result
-                                                                     └─ Claim failed (nothing is sent)
+Every minute / Manual ─ Sender configured? ─ no ─ Sender not configured
+                          │ yes
+                          Claim id ─ Timestamp ─ Sign ─ POST /outbox/claim ─ Has a reply? ─ Each reply (one at a time) ─ done ─ All results recorded?
+                                                          │ error output                     │ next          ▲
+                                                          Claim failed (nothing is sent)     Send reply ─┬─ Report sent ─────┐
+                                                                                             error output└─ Report failure ──┤
+                                                                     Result recorded / Result not recorded ◄─ POST result ◄─ Sign ◄─ Timestamp
 ```
 
 | File | What it is |
@@ -101,26 +107,53 @@ With nothing approved, the claim returns an empty list and the run stops after `
 
 ## Testing without a mailbox
 
-- **Intake:** the manual path above covers everything after the mailbox: normalising, signing, the webhook, duplicates and the error branch. To see the error branch, run it with a wrong secret: add `-e WEBHOOK_SECRET=wrong-wrong-wrong-wrong-wrong-wrong` to the `docker compose exec` command; the run ends in `Intake failed` with `HTTP 401`, and the API logs `invalid signature`.
+- **Intake:** the manual path above covers everything after the mailbox: the automatic-mail filter, normalising, signing, the webhook, duplicates and the error branch. Manual runs are not stored in n8n's execution list (`saveManualExecutions: false`, so the sample and any test email stay out of n8n's database); the CLI prints the result, and the editor shows it while the workflow is open. To see the error branch, run it with a wrong secret: add `-e WEBHOOK_SECRET=wrong-wrong-wrong-wrong-wrong-wrong` to the `docker compose exec` command; the run ends in `Intake failed` with `HTTP 401`, and the API logs `invalid signature`.
 - **Outbox:** use any SMTP account you are happy to send from (a personal address with an app password works). Approve a ticket whose `customer_email` you control, then execute the outbox: the reply goes to that address and the ticket's `reply_status` becomes `sent`. Tickets created by the manual intake path use `emma.janssens@example.com`, a reserved domain where mail goes nowhere. Pointing the SMTP credential at a closed port (for example `127.0.0.1`, port `2525`) exercises the failure branch instead: the ticket's `reply_status` becomes `failed` with the SMTP error.
 
 ## How the workflows behave
 
 **Intake.**
 
+- **Automatic mail is skipped.** Before anything else, `Automatic mail?` drops emails with an `Auto-Submitted` header other than `no`, a `Precedence` of `bulk`, `junk`, `list` or `auto_reply`, or a From address whose local part is `mailer-daemon` or `postmaster`. Out-of-office answers to our replies and bounces never become tickets, and the robot cannot end up answering a robot. These emails are still marked as read. If the check itself fails, the email goes on to intake: a stray auto-reply ticket is better than a lost customer email.
 - **Normalising.** `message_id` is the Message-ID header without angle brackets. If the header is missing, or is not 1-255 printable ASCII characters without `<`, `>` or spaces, it becomes `sha256.<hash of from + date + subject>@n8n.invalid`, so the same email still maps to the same ticket.
-- **Fields.** `from_email` is the From address only. Reply-To is never read: a reply goes where the email came from, not where the email asks it to go. `text` is the plain-text body, or the HTML body with tags removed when there is no plain text. Control characters are removed (line breaks and tabs are kept in the text). The name, subject and text are truncated to the API's limits (200, 500 and 20,000 characters).
+- **Fields.** `from_email` is the From address only. Reply-To is never read: a reply goes where the email came from, not where the email asks it to go. `text` is the plain-text body, or the HTML body with tags removed when there is no plain text. Control characters, DEL and NEL (U+0085) are removed (line breaks and tabs are kept in the text). The name, subject and text are truncated to the API's limits (200, 500 and 20,000 characters).
+- **No received_at.** The workflow does not send `received_at`, so the API uses the time the email reached it. The Date header is written by the sender and can say anything.
 - **Signing.** The JSON body is serialised once, in `Build request body`. The HMAC is computed over that exact string, and the HTTP node sends the same string as a raw body.
-- **Retries.** Network errors, 429 and 5xx are retried up to 5 attempts, waiting 2, 4, 8 and 16 seconds. Each attempt gets a fresh timestamp and signature, so the API's 300-second window never runs out. Other 4xx answers (401, 413, 422) are not retried: they need a person.
-- **Failures.** After the last attempt, or on a 4xx, the run ends in the `Intake failed` Stop and Error node. Its message gives the attempts, the HTTP status and the message_id, never the email's content. The execution shows as failed in n8n's Executions list. Whether the agent then processes the ticket is visible in the dashboard, not in n8n: the webhook answers before the agent runs.
+- **Retries.** Network errors, 429 and 5xx are retried up to 8 attempts, waiting 10, 20, 40, 80, 160, 300 and 300 seconds (15 minutes in all), long enough for the API to restart. Each attempt gets a fresh timestamp and signature, so the API's 300-second window never runs out. Waits longer than about a minute are parked in n8n's database and resumed by the n8n server, so they survive the wait but need the n8n container to keep running. Other 4xx answers (401, 413, 422) are not retried: they need a person.
+- **Failures.** After the last attempt, or on a 4xx, the run ends in the `Intake failed` Stop and Error node. Its message gives the attempts, the HTTP status and the message_id, never the email's content, and points to [Re-ingest a failed email](#re-ingest-a-failed-email). The execution shows as failed in n8n's Executions list. Whether the agent then processes the ticket is visible in the dashboard, not in n8n: the webhook answers before the agent runs.
 
 **Outbox.**
 
 - **Claiming.** Before claiming anything, the workflow checks that `COPILOT_REPLY_FROM` is set. It then claims up to 10 replies under a fresh `claim_id`. The claim call is retried by n8n (3 tries, 3 s apart, 10 s timeout each, well inside the 300-second window, with the same signature). That is safe because repeating a `claim_id` returns the same replies and claims nothing new. A claim that still fails ends in `Claim failed`, and nothing is sent.
+- **One reply at a time.** `Each reply` (a Loop Over Items node with batch size 1) takes the claimed replies one by one. Each round sends one email, then signs and posts that reply's result on its own. This matters because n8n's node retry only looks at the first item of a run: with one item per run, every result gets its own retries.
 - **Sending.** Each reply is sent once, only to the `to` address the API returned, with the API's subject and text. The Send Email node is never retried: a reply is sent at most once.
-- **Results.** Success reports `{"claim_id": ..., "sent": true}`. An SMTP error goes to the node's error output and reports `sent: false` with the error message (one line, at most 200 characters). Both are signed with `OUTBOX_SECRET`. Repeating the same result is a no-op, so the result call is retried like the claim. If it still fails, the reply stays in `sending` and `Result not recorded` names the ticket; see the runbook before retrying it.
+- **Results.** Success reports `{"claim_id": ..., "sent": true}`. An SMTP error goes to the node's error output and reports `sent: false` with the error message (one line, at most 200 characters). Both are signed with `OUTBOX_SECRET`. Repeating the same result is a no-op, so each result call is retried like the claim (3 tries, same signature, well inside the window). A result that still fails is noted and the loop goes on with the next reply, so one failure does not leave the others unreported. After the last reply, `All results recorded?` ends the run in `Results not recorded` if any result failed, naming the tickets. Those replies stay in `sending`: the email may have gone out, so see the runbook before retrying them.
+- **Missing sender address.** If `COPILOT_REPLY_FROM` is unset, every scheduled run ends in `Sender not configured`, once a minute, and nothing is claimed. Set it, or keep the outbox workflow unpublished until it is set.
 
-Successful executions are not stored (`saveDataSuccessExecution: none`), so the every-minute schedule does not fill n8n's database. Failed executions are stored with their data for debugging, and that data includes the email. `EXECUTIONS_DATA_PRUNE` and `EXECUTIONS_DATA_MAX_AGE=168` in `docker-compose.yml` delete them after 7 days.
+Successful executions and manual runs are not stored (`saveDataSuccessExecution: none`, `saveManualExecutions: false`), so the every-minute schedule does not fill n8n's database. Failed executions from the triggers are stored with their data for debugging, and that data includes the email. `EXECUTIONS_DATA_PRUNE` and `EXECUTIONS_DATA_MAX_AGE=168` in `docker-compose.yml` delete them after 7 days.
+
+## Re-ingest a failed email
+
+When a run ends in `Intake failed`, the email is not in the API, and n8n will not read it again on its own:
+
+- **Marking the email unread does not help.** The IMAP trigger remembers the highest message number it has seen and only looks above it.
+- **"Retry execution" in n8n does not help either.** It resumes at the failed node, which is `Intake failed` itself, so it fails again.
+
+Re-send it by hand instead:
+
+1. Fix the cause first. For a 401 or 503, fix the secret or the API. For a 422, change the field the API refused, for example a From address that is not a single plain address.
+2. In the editor, open **Executions**, open the failed run and select the `Build request body` node. Copy the value of its `body` output: the exact JSON that was posted. Save it as `failed-email.json`, outside the repository (it contains the customer's email).
+3. Post it with the signing script from the [runbook](../docs/runbooks/intake.md#sign-a-request-by-hand). Replace its last part with:
+
+   ```python
+   payload = json.load(open("failed-email.json", encoding="utf-8"))
+   response = signed_post("/webhooks/email", payload)
+   print(response.status_code, response.json())
+   ```
+
+   Run it from `api/` with `WEBHOOK_SECRET` set in the shell: `uv run python sign_request.py`. Keep `"source": "n8n"` so the approved reply is emailed like any other.
+
+Expect `202` with `"created": true`. If the email did reach the API after all, the answer is `200` with `"created": false`: the `message_id` makes this safe to repeat. Delete `failed-email.json` afterwards.
 
 ## Troubleshooting
 
@@ -135,7 +168,9 @@ Successful executions are not stored (`saveDataSuccessExecution: none`), so the 
 | `Node "..." uses invalid credential` | A credential named in the workflow does not exist, or was created after the import. Create it with the exact name and type, then import the workflows again. |
 | `No HMAC secret set in credentials` | The signing credentials are missing or empty: run step 2 again. |
 | `n8n Task Broker's port 5679 is already in use` | `n8n execute` was run without `-e N8N_RUNNERS_BROKER_PORT=5690`. |
-| `COPILOT_REPLY_FROM is not set` | Set it in `.env` and run `docker compose up -d n8n`. |
+| `COPILOT_REPLY_FROM is not set` (every minute) | Set it in `.env` and run `docker compose up -d n8n`, or unpublish the outbox workflow until it is set. |
+| `Results not recorded` | The API refused or did not answer a result call. The named replies stay in `sending`; check the mailbox's sent folder, then follow the runbook's section on replies stuck in `sending`. |
+| An expected email never became a ticket | It may have been skipped as automatic mail (`Auto-Submitted`, `Precedence`, mailer-daemon or postmaster). Otherwise look for an `Intake failed` execution and [re-ingest it](#re-ingest-a-failed-email). |
 | A reply's `reply_status` is `failed` | SMTP refused it; `reply_error` says why. Fix the SMTP credential, then retry the reply from the dashboard (`POST /tickets/{id}/reply/retry`). |
 
 ## Known limits

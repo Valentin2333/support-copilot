@@ -76,6 +76,10 @@ Responses to expect from every signed endpoint:
 | 503 `webhook signing is not configured` / `outbox signing is not configured` | The corresponding secret is unset or too short on the API. |
 | 503 `... database error` | The database is unreachable; retrying later is right. |
 
+## An email n8n could not deliver
+
+If an n8n run ends in `Intake failed` (a 4xx, or the API unreachable for about 15 minutes of retries), the email is not in the API, and n8n will not pick it up again: marking it unread or using n8n's "Retry execution" does not work. Re-send the body from the failed execution with the script above, as described in [n8n/README.md, Re-ingest a failed email](../../n8n/README.md#re-ingest-a-failed-email).
+
 ## Tickets stuck in 'received'
 
 A webhook ticket stays `received` when its background run never started or was interrupted (the API restarted, or shut down while runs were queued). The API schedules all of them on startup. If the database was down at that moment, the log says `Could not look for unprocessed tickets at startup`; process them once by hand:

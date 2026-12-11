@@ -56,6 +56,53 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b4bd0d40-19de-529a-bd40-d95a29f5b1e1",
+              "leftValue": "={{ (() => {\n  const headers = $json.headers ?? {};\n  const header = (name) => String(headers[name] ?? '').replace(/^[^:]*:/, '').trim().toLowerCase();\n  const autoSubmitted = header('auto-submitted');\n  const precedence = header('precedence');\n  const sender = String($json.from?.value?.[0]?.address ?? '').split('@')[0].toLowerCase();\n  const automatic = (autoSubmitted !== '' && autoSubmitted !== 'no')\n    || ['bulk', 'junk', 'list', 'auto_reply'].includes(precedence)\n    || ['mailer-daemon', 'postmaster'].includes(sender);\n  return automatic;\n})() }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "63722292-09bb-5abe-ace8-9c9b5be9b4d7",
+      "name": "Automatic mail?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        100
+      ],
+      "notes": "Skips Auto-Submitted, Precedence bulk/junk/list/auto_reply, mailer-daemon and postmaster mail.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {},
+      "id": "2ace4f78-d17c-5c73-a02f-33a976220c58",
+      "name": "Skip automatic mail",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        660,
+        260
+      ]
+    },
+    {
+      "parameters": {
         "mode": "manual",
         "assignments": {
           "assignments": [
@@ -74,25 +121,19 @@
             {
               "id": "ced900a6-c352-574a-b473-4f733d7ec433",
               "name": "from_name",
-              "value": "={{ Array.from(String($json.from?.value?.[0]?.name ?? '').replace(/[\\x00-\\x1f\\x7f]+/g, ' ').trim()).slice(0, 200).join('') }}",
+              "value": "={{ Array.from(String($json.from?.value?.[0]?.name ?? '').replace(/[\\x00-\\x1f\\x7f\\x85]+/g, ' ').trim()).slice(0, 200).join('') }}",
               "type": "string"
             },
             {
               "id": "d0b80363-e0ab-5aea-9a61-d1a01ca990e6",
               "name": "subject",
-              "value": "={{ Array.from(String($json.subject ?? '').replace(/[\\x00-\\x1f\\x7f]+/g, ' ').trim()).slice(0, 500).join('') }}",
+              "value": "={{ Array.from(String($json.subject ?? '').replace(/[\\x00-\\x1f\\x7f\\x85]+/g, ' ').trim()).slice(0, 500).join('') }}",
               "type": "string"
             },
             {
               "id": "8acfd066-72e7-5ccf-93c6-e603d7034261",
               "name": "text",
-              "value": "={{ (() => {\n  const plain = typeof $json.text === 'string' ? $json.text : '';\n  const html = typeof $json.html === 'string' ? $json.html : '';\n  const fromHtml = html\n    .replace(/<(script|style)[^>]*>[\\s\\S]*?<\\/\\1>/gi, ' ')\n    .replace(/<br\\s*\\/?>/gi, '\\n')\n    .replace(/<\\/(p|div|li|tr|h[1-6])>/gi, '\\n')\n    .replace(/<[^>]*>/g, '')\n    .replace(/&nbsp;/gi, ' ')\n    .replace(/&lt;/gi, '<')\n    .replace(/&gt;/gi, '>')\n    .replace(/&quot;/gi, '\"')\n    .replace(/&#39;/gi, \"'\")\n    .replace(/&amp;/gi, '&');\n  const text = (plain.trim() ? plain : fromHtml)\n    .replace(/\\r\\n?/g, '\\n')\n    .replace(/[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]/g, '')\n    .trim();\n  return Array.from(text || '(The email had no text.)').slice(0, 20000).join('');\n})() }}",
-              "type": "string"
-            },
-            {
-              "id": "c0776a56-384d-587f-8dae-8986f157c8dc",
-              "name": "received_at",
-              "value": "={{ (() => {\n  const date = new Date($json.date ?? '');\n  return $json.date && !isNaN(date) ? date.toISOString() : '';\n})() }}",
+              "value": "={{ (() => {\n  const plain = typeof $json.text === 'string' ? $json.text : '';\n  const html = typeof $json.html === 'string' ? $json.html : '';\n  const fromHtml = html\n    .replace(/<(script|style)[^>]*>[\\s\\S]*?<\\/\\1>/gi, ' ')\n    .replace(/<br\\s*\\/?>/gi, '\\n')\n    .replace(/<\\/(p|div|li|tr|h[1-6])>/gi, '\\n')\n    .replace(/<[^>]*>/g, '')\n    .replace(/&nbsp;/gi, ' ')\n    .replace(/&lt;/gi, '<')\n    .replace(/&gt;/gi, '>')\n    .replace(/&quot;/gi, '\"')\n    .replace(/&#39;/gi, \"'\")\n    .replace(/&amp;/gi, '&');\n  const text = (plain.trim() ? plain : fromHtml)\n    .replace(/\\r\\n?/g, '\\n')\n    .replace(/[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f\\x85]/g, '')\n    .trim();\n  return Array.from(text || '(The email had no text.)').slice(0, 20000).join('');\n})() }}",
               "type": "string"
             },
             {
@@ -111,7 +152,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        440,
+        660,
         100
       ]
     },
@@ -128,7 +169,7 @@
       "type": "n8n-nodes-base.crypto",
       "typeVersion": 2,
       "position": [
-        660,
+        880,
         100
       ],
       "notes": "Used as the message_id when the Message-ID header is missing or unusable.",
@@ -154,7 +195,7 @@
             {
               "id": "41908ee5-1463-5e2e-8481-af643525d07a",
               "name": "body",
-              "value": "={{ JSON.stringify({ message_id: $json.header_message_id || ('sha256.' + $json.fallback_hash + '@n8n.invalid'), from_email: $json.from_email, from_name: $json.from_name || null, subject: $json.subject, text: $json.text, received_at: $json.received_at || null, source: 'n8n' }) }}",
+              "value": "={{ JSON.stringify({ message_id: $json.header_message_id || ('sha256.' + $json.fallback_hash + '@n8n.invalid'), from_email: $json.from_email, from_name: $json.from_name || null, subject: $json.subject, text: $json.text, source: 'n8n' }) }}",
               "type": "string"
             },
             {
@@ -173,7 +214,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        880,
+        1100,
         100
       ],
       "notes": "The JSON is serialised once here; the same string is signed and sent.",
@@ -200,7 +241,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1100,
+        1320,
         100
       ]
     },
@@ -217,7 +258,7 @@
       "type": "n8n-nodes-base.crypto",
       "typeVersion": 2,
       "position": [
-        1320,
+        1540,
         100
       ],
       "credentials": {
@@ -257,7 +298,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1540,
+        1760,
         100
       ],
       "onError": "continueErrorOutput"
@@ -295,7 +336,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1780,
+        2000,
         0
       ]
     },
@@ -337,7 +378,7 @@
             {
               "id": "50f686c1-c961-5a32-b2fd-e1993537f457",
               "name": "retry",
-              "value": "={{ (() => { const status = Number($json.error?.httpCode ?? $json.error?.status ?? $json.error?.statusCode ?? 0) || 0; const attempt = $('Sign intake request').item.json.attempt; return (status === 0 || status === 429 || status >= 500) && attempt < 5; })() }}",
+              "value": "={{ (() => { const status = Number($json.error?.httpCode ?? $json.error?.status ?? $json.error?.statusCode ?? 0) || 0; const attempt = $('Sign intake request').item.json.attempt; return (status === 0 || status === 429 || status >= 500) && attempt < 8; })() }}",
               "type": "boolean"
             }
           ]
@@ -350,10 +391,10 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1780,
+        2000,
         220
       ],
-      "notes": "Network errors, 429 and 5xx are retried (5 attempts); 4xx are not.",
+      "notes": "Network errors, 429 and 5xx are retried (8 attempts, about 15 minutes); 4xx are not.",
       "notesInFlow": true
     },
     {
@@ -386,13 +427,13 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2000,
+        2220,
         220
       ]
     },
     {
       "parameters": {
-        "amount": "={{ Math.pow(2, $json.attempt) }}",
+        "amount": "={{ Math.min(300, 10 * Math.pow(2, $json.attempt - 1)) }}",
         "unit": "seconds"
       },
       "id": "88433fc0-f556-5c9b-8f6e-712d2aeaea33",
@@ -400,10 +441,10 @@
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
-        2220,
+        2440,
         140
       ],
-      "notes": "2, 4, 8, 16 s. Each attempt is signed again with a fresh timestamp.",
+      "notes": "10, 20, 40, 80, 160, 300, 300 s. Each attempt is signed again with a fresh timestamp.",
       "notesInFlow": true
     },
     {
@@ -427,21 +468,21 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        2440,
+        2660,
         140
       ]
     },
     {
       "parameters": {
         "errorType": "errorMessage",
-        "errorMessage": "={{ 'Email intake failed after ' + $json.attempt + ' attempt(s): ' + ($json.status ? 'HTTP ' + $json.status : 'no response from the API') + ' (message_id ' + $json.message_id + '). The email was not stored; see n8n/README.md.' }}"
+        "errorMessage": "={{ 'Email intake failed after ' + $json.attempt + ' attempt(s): ' + ($json.status ? 'HTTP ' + $json.status : 'no response from the API') + ' (message_id ' + $json.message_id + '). The email was not stored and n8n will not read it again: re-ingest it as described in n8n/README.md, section Re-ingest a failed email.' }}"
       },
       "id": "3d600d1c-ac7f-51f3-ba34-e85847c756f5",
       "name": "Intake failed",
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
       "position": [
-        2220,
+        2440,
         320
       ]
     }
@@ -451,7 +492,7 @@
       "main": [
         [
           {
-            "node": "Normalise email",
+            "node": "Automatic mail?",
             "type": "main",
             "index": 0
           }
@@ -471,6 +512,24 @@
     },
     "Sample email": {
       "main": [
+        [
+          {
+            "node": "Automatic mail?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Automatic mail?": {
+      "main": [
+        [
+          {
+            "node": "Skip automatic mail",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Normalise email",
@@ -607,7 +666,7 @@
   },
   "settings": {
     "executionOrder": "v1",
-    "saveManualExecutions": true,
+    "saveManualExecutions": false,
     "saveDataSuccessExecution": "none",
     "saveDataErrorExecution": "all",
     "callerPolicy": "workflowsFromSameOwner"

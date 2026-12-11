@@ -13,10 +13,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from annotated_types import MaxLen
+from pydantic import ValidationError
+
+from app.intake.models import EmailWebhook
+from app.tickets.models import MAX_BODY_CHARS, MAX_NAME_CHARS, MAX_SUBJECT_CHARS
 
 N8N_DIR = Path(__file__).resolve().parents[2] / "n8n"
 WORKFLOWS_DIR = N8N_DIR / "workflows"
 SIGNING_CREDENTIALS_FILE = N8N_DIR / "credentials" / "signing.json"
+README_FILE = N8N_DIR / "README.md"
 INTAKE_FILE = "email-intake.json"
 OUTBOX_FILE = "reply-outbox.json"
 
@@ -137,6 +143,11 @@ def test_workflow_is_exported_inactive(workflow: Workflow) -> None:
     assert workflow["active"] is False
 
 
+def test_workflow_does_not_keep_email_from_successful_or_manual_runs(workflow: Workflow) -> None:
+    assert workflow["settings"]["saveDataSuccessExecution"] == "none"
+    assert workflow["settings"]["saveManualExecutions"] is False
+
+
 def test_no_instance_or_webhook_identifiers(workflow: Workflow) -> None:
     exported_keys = set(keys(workflow))
     assert not exported_keys & {"instanceId", "webhookId", "versionId", "shared", "homeProject"}
@@ -205,12 +216,92 @@ def test_intake_signs_with_the_intake_secret(intake: Workflow) -> None:
         assert signer["credentials"]["crypto"]["name"] == INTAKE_SIGNING_CREDENTIAL
 
 
+def assignments(node: Node) -> dict[str, str]:
+    return {a["name"]: a["value"] for a in node["parameters"]["assignments"]["assignments"]}
+
+
+def condition(node: Node) -> str:
+    (only,) = node["parameters"]["conditions"]["conditions"]
+    return str(only["leftValue"])
+
+
 def test_intake_has_imap_and_manual_triggers_into_one_path(intake: Workflow) -> None:
     (imap,) = nodes_of(intake, "emailReadImap")
     (manual,) = nodes_of(intake, "manualTrigger")
     assert imap["parameters"]["format"] == "resolved"
-    (normalise,) = targets(intake, imap["name"])
-    assert normalise in reachable(intake, [manual["name"]])
+    assert targets(intake, imap["name"]) == ["Automatic mail?"]
+    assert "Automatic mail?" in reachable(intake, [manual["name"]])
+
+
+def test_intake_skips_automatic_mail_before_anything_else(intake: Workflow) -> None:
+    gate = node_named(intake, "Automatic mail?")
+    rule = condition(gate)
+    # n8n's sandbox turns `obj?.[key]` with a variable key into null, which would make the
+    # gate useless; plain indexing on a defaulted object works.
+    assert "?.[name]" not in rule
+    for marker in (
+        "const headers = $json.headers ?? {}",
+        "headers[name]",
+        "header('auto-submitted')",
+        "autoSubmitted !== 'no'",
+        "header('precedence')",
+        "['bulk', 'junk', 'list', 'auto_reply']",
+        "['mailer-daemon', 'postmaster']",
+        "return automatic;",
+    ):
+        assert marker in rule
+    # Asked as "automatic?": an expression error lands on the false branch, which must be
+    # the one that keeps the email.
+    assert targets(intake, gate["name"], 1) == ["Normalise email"]
+    skipped = reachable(intake, targets(intake, gate["name"], 0))
+    assert skipped
+    assert all(node_named(intake, name)["type"] == "n8n-nodes-base.noOp" for name in skipped)
+
+
+def test_intake_truncates_to_the_api_limits(intake: Workflow) -> None:
+    fields = assignments(node_named(intake, "Normalise email"))
+    limits = {
+        "from_name": MAX_NAME_CHARS,
+        "subject": MAX_SUBJECT_CHARS,
+        "text": MAX_BODY_CHARS,
+    }
+    for field, limit in limits.items():
+        assert re.findall(r"\.slice\(0, (\d+)\)", fields[field]) == [str(limit)], field
+    message_id_limit = next(
+        rule.max_length
+        for rule in EmailWebhook.model_fields["message_id"].metadata
+        if isinstance(rule, MaxLen)
+    )
+    assert f"{{1,{message_id_limit}}}" in fields["header_message_id"]
+    fallback = "sha256." + "0" * 64 + "@n8n.invalid"
+    assert len(fallback) <= message_id_limit
+    assert (
+        "'sha256.' + $json.fallback_hash + '@n8n.invalid'"
+        in assignments(node_named(intake, "Build request body"))["message_id"]
+    )
+
+
+def test_intake_message_id_rule_matches_the_api() -> None:
+    """The workflow keeps a header Message-ID only if it is printable ASCII without < or >
+    (otherwise it uses the sha256 fallback); the API must accept exactly those."""
+    payload = {"from_email": "a@example.com", "subject": "", "text": "x", "source": "n8n"}
+    for code in range(128):
+        message_id = f"a{chr(code)}b"
+        kept_by_workflow = 0x21 <= code <= 0x7E and chr(code) not in "<>"
+        try:
+            EmailWebhook.model_validate({**payload, "message_id": message_id})
+            accepted = True
+        except ValidationError:
+            accepted = False
+        assert accepted == kept_by_workflow, hex(code)
+
+
+def test_intake_strips_control_characters_and_nel(intake: Workflow) -> None:
+    fields = assignments(node_named(intake, "Normalise email"))
+    for field in ("from_name", "subject"):
+        assert r"/[\x00-\x1f\x7f\x85]+/g" in fields[field], field
+    # The text keeps tabs and line breaks (\r\n is turned into \n first).
+    assert r"/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x85]/g" in fields["text"]
 
 
 def test_intake_takes_the_sender_from_the_from_header(intake: Workflow) -> None:
@@ -230,10 +321,16 @@ def test_intake_body_has_the_webhook_fields_only(intake: Workflow) -> None:
         "from_name",
         "subject",
         "text",
-        "received_at",
         "source",
     }
     assert "source: 'n8n'" in fields["body"]
+
+
+def test_intake_lets_the_api_set_the_receive_time(intake: Workflow) -> None:
+    """The Date header is written by the sender, so it is never sent as received_at."""
+    for node in intake["nodes"]:
+        for value in strings(node["parameters"]):
+            assert "received_at" not in value, node["name"]
 
 
 def test_intake_retries_by_signing_again_and_ends_in_an_error(intake: Workflow) -> None:
@@ -249,8 +346,22 @@ def test_intake_retries_by_signing_again_and_ends_in_an_error(intake: Workflow) 
     stops = [n for n in nodes_of(intake, "stopAndError") if n["name"] in on_error]
     assert stops, "exhausted retries and 4xx must end in a Stop and Error node"
     for stop in stops:
-        assert "body" not in stop["parameters"]["errorMessage"]
-        assert "text" not in stop["parameters"]["errorMessage"]
+        assert "$json.body" not in stop["parameters"]["errorMessage"]
+        assert "$json.text" not in stop["parameters"]["errorMessage"]
+        assert "Re-ingest a failed email" in stop["parameters"]["errorMessage"]
+    assert "## Re-ingest a failed email" in README_FILE.read_text(encoding="utf-8")
+
+
+def test_intake_retries_long_enough_for_an_api_restart(intake: Workflow) -> None:
+    retry = assignments(node_named(intake, "Inspect failure"))["retry"]
+    assert "(status === 0 || status === 429 || status >= 500) && attempt < 8" in retry
+    (backoff,) = nodes_of(intake, "wait")
+    assert backoff["parameters"] == {
+        "amount": "={{ Math.min(300, 10 * Math.pow(2, $json.attempt - 1)) }}",
+        "unit": "seconds",
+    }
+    waits = [min(300, 10 * 2 ** (attempt - 1)) for attempt in range(1, 8)]
+    assert sum(waits) >= 10 * 60  # at least ten minutes between the first and last attempt
 
 
 # --- Outbox ---------------------------------------------------------------------------
@@ -271,10 +382,11 @@ def test_outbox_sends_only_to_the_claimed_address(outbox: Workflow) -> None:
     assert params["text"] == "={{ $json.text }}"
     assert params["emailFormat"] == "text"
     assert set(params["options"]) == {"appendAttribution"}  # no cc, bcc or other recipient
-    claim = node_named(outbox, "POST /outbox/claim")
-    (gate,) = sources(outbox, send["name"])
-    assert sources(outbox, gate) == [claim["name"]]
-    assert targets(outbox, claim["name"], 0) == [gate]
+    # Claim -> "Has a reply?" -> "Each reply" (loop output) -> Send reply.
+    assert sources(outbox, send["name"]) == ["Each reply"]
+    assert targets(outbox, "Each reply", 1) == [send["name"]]
+    assert targets(outbox, "POST /outbox/claim", 0) == ["Has a reply?"]
+    assert targets(outbox, "Has a reply?", 0) == ["Each reply"]
 
 
 def test_outbox_sends_at_most_once_and_reports_both_outcomes(outbox: Workflow) -> None:
@@ -297,6 +409,26 @@ def test_outbox_sends_at_most_once_and_reports_both_outcomes(outbox: Workflow) -
     assert "sent: true" in bodies[sent]
     assert "error" not in bodies[sent]
     assert "sent: false" in bodies[failed]
+
+
+def test_outbox_reports_each_result_on_its_own(outbox: Workflow) -> None:
+    """n8n's node retry looks only at the first item, so results go one per round."""
+    loop = node_named(outbox, "Each reply")
+    assert loop["type"] == "n8n-nodes-base.splitInBatches"
+    assert loop["parameters"]["batchSize"] == 1
+    result = node_named(outbox, "POST result")
+    assert result.get("retryOnFail") is True
+    in_loop = reachable(outbox, targets(outbox, loop["name"], 1))
+    for name in ("Send reply", "Timestamp result", "Sign result", "POST result"):
+        assert name in in_loop
+    for output in (0, 1):
+        (after,) = targets(outbox, result["name"], output)
+        assert targets(outbox, after) == [loop["name"]]
+    (done,) = targets(outbox, loop["name"], 0)
+    assert any(
+        node_named(outbox, name)["type"] == "n8n-nodes-base.stopAndError"
+        for name in targets(outbox, done, 1)
+    )
 
 
 def test_outbox_failed_claim_sends_nothing(outbox: Workflow) -> None:
