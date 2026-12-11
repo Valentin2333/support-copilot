@@ -1,0 +1,82 @@
+[project]
+name = "support-copilot-api"
+version = "0.1.0"
+description = "Backend service for Support Copilot: ticket intake, agent, RAG and approvals."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.167.0",
+    "psycopg[binary,pool]>=3.3.10",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "uvicorn[standard]>=0.56.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.1",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.7",
+]
+
+[tool.uv]
+# This is an application, not a library: nothing is built or published.
+package = false
+
+# --- Ruff -------------------------------------------------------------------
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # import sorting
+    "B",    # bugbear: likely bugs
+    "UP",   # pyupgrade: modern syntax
+    "S",    # bandit: security
+    "SIM",  # simplifications
+    "C4",   # comprehensions
+    "PT",   # pytest style
+    "RUF",  # ruff-specific
+    "ASYNC" # async pitfalls
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests use bare asserts by design.
+"tests/**" = ["S101"]
+
+# --- mypy -------------------------------------------------------------------
+
+[tool.mypy]
+python_version = "3.12"
+files = ["app", "tests"]
+strict = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+# Tests stay type-checked, but fixtures and test functions need not be fully annotated.
+module = "tests.*"
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+# --- pytest -----------------------------------------------------------------
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = ["--strict-markers", "-ra"]
+asyncio_mode = "strict"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "integration: needs a real PostgreSQL with pgvector at DATABASE_URL (skipped locally when unreachable)",
+]
