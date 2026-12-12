@@ -58,26 +58,26 @@ def create_app(
         warn_if_signing_is_off(settings)
         warn_if_dashboard_access_is_off(settings)
         log_demo_mode(settings)
-        reports = start_report_scheduler(settings, pool)
-        app.state.report_scheduler = reports
-        demo_reset = start_demo_reset_scheduler(settings, pool, app.state.agent)
-        app.state.demo_reset_scheduler = demo_reset
         try:
             # Every LLM call made while the API runs is logged to llm_calls, and every
-            # real one first checks the daily LLM budget against that log.
+            # real one first checks the daily LLM budget against that log. Everything
+            # that can make LLM calls (the runner, the demo reset's seed) starts inside
+            # this block and is stopped before it ends, so no call runs unlogged or
+            # unbudgeted while the API shuts down.
             async with (
                 llm_call_logging(PostgresCallLog(pool), settings),
                 daily_budget(PostgresSpendLedger(pool)),
             ):
+                reports = start_report_scheduler(settings, pool)
+                app.state.report_scheduler = reports
+                demo_reset = start_demo_reset_scheduler(settings, pool, app.state.agent)
+                app.state.demo_reset_scheduler = demo_reset
                 runner.recover_in_background()
                 try:
                     yield
                 finally:
-                    await runner.close()
+                    await stop_background_work(runner, reports, demo_reset)
         finally:
-            for scheduler in (reports, demo_reset):
-                if scheduler is not None:
-                    await scheduler.close()
             await pool.close()
 
     # The interactive docs and the schema are for developers. In production the API is
@@ -130,6 +130,18 @@ def start_report_scheduler(
     return scheduler
 
 
+async def stop_background_work(
+    runner: IntakeRunner,
+    *schedulers: WeeklyReportScheduler | DemoResetScheduler | None,
+) -> None:
+    """Stop the schedulers, then the runner. Called while the call log and the daily
+    budget are still installed."""
+    for scheduler in schedulers:
+        if scheduler is not None:
+            await scheduler.close()
+    await runner.close()
+
+
 def start_demo_reset_scheduler(
     settings: Settings, pool: AsyncConnectionPool, agent: TicketAgent
 ) -> DemoResetScheduler | None:
@@ -139,7 +151,7 @@ def start_demo_reset_scheduler(
     seed = seed_allowed(settings, settings.demo_reset_allow_real_llm)
 
     async def job() -> ResetResult:
-        return await reset_demo(settings, pool, agent, seed=seed)
+        return await reset_demo(settings, pool, agent, seed=seed, force=False)
 
     scheduler = DemoResetScheduler(job, hour_utc=settings.demo_reset_hour_utc)
     scheduler.start()

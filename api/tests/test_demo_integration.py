@@ -26,6 +26,7 @@ from app.agent.schemas import HumanDecision
 from app.config import Settings
 from app.db import create_pool
 from app.demo.reset import DEMO_RESET_LOCK_ID, reset_demo
+from app.llm.call_log import INVALID_OUTPUT_ERROR
 from app.llm.daily_budget import DailySpend, PostgresSpendLedger, daily_budget, spent_today
 from app.llm.embeddings import MOCK_EMBEDDING_MODEL, embed_texts
 from app.main import create_app
@@ -35,6 +36,7 @@ from app.rag.ingest import ingest_policies
 from app.tickets import repository as tickets_repository
 from app.tickets import service
 from app.tickets.models import NewTicket, Ticket, TicketSource
+from app.tickets.process_pending import process_pending
 from app.tickets.seed_demo import DEMO_TICKETS
 from app.tickets.service import DEMO_REPLY_NOT_SENT
 from tests.conftest import scratch_database
@@ -127,6 +129,7 @@ async def log_call(
     is_mock: bool = False,
     tokens: int | None = 100,
     status: str = "ok",
+    error_type: str = "Simulated",
     ticket_id: UUID | None = None,
     yesterday: bool = False,
 ) -> None:
@@ -142,7 +145,7 @@ async def log_call(
             VALUES (%(ticket_id)s, 'classify', 'openrouter/test/model', %(tokens)s, %(tokens)s,
                     %(cost)s, CASE WHEN %(cost)s::numeric IS NULL THEN NULL
                                    WHEN %(is_mock)s THEN 'mock' ELSE 'provider' END,
-                    120, %(status)s, CASE WHEN %(status)s <> 'ok' THEN 'Simulated' END,
+                    120, %(status)s, CASE WHEN %(status)s <> 'ok' THEN %(error_type)s END,
                     %(is_mock)s, %(created_at)s)
             """,
             {
@@ -150,6 +153,7 @@ async def log_call(
                 "tokens": tokens,
                 "cost": cost,
                 "status": status,
+                "error_type": error_type,
                 "is_mock": is_mock,
                 "created_at": created_at,
             },
@@ -179,6 +183,10 @@ async def test_todays_spend_counts_real_calls_and_unpriced_ones_that_may_have_be
     await log_call(pool, cost=0.30)
     await log_call(pool, cost=0.20)
     await log_call(pool, cost=None)  # answered, but no known price: counted at the estimate
+    await log_call(pool, cost=None, tokens=None)  # answered without reporting usage
+    await log_call(  # paid for, but the answer was unusable (and reported no usage)
+        pool, cost=None, tokens=None, status="error", error_type=INVALID_OUTPUT_ERROR
+    )
     await log_call(pool, cost=None, tokens=None, status="timeout")  # may have been billed
     await log_call(pool, cost=None, tokens=None, status="error")  # refused: not billed
     await log_call(pool, cost=0.0, is_mock=True)
@@ -187,8 +195,8 @@ async def test_todays_spend_counts_real_calls_and_unpriced_ones_that_may_have_be
     spend = await PostgresSpendLedger(pool).spent_today()
 
     assert spend.known_usd == pytest.approx(0.50)
-    assert spend.unpriced_calls == 2
-    assert spend.counted_usd == pytest.approx(0.52)
+    assert spend.unpriced_calls == 4
+    assert spend.counted_usd == pytest.approx(0.54)
 
 
 @pytest.mark.asyncio
@@ -470,6 +478,47 @@ def test_in_demo_mode_an_email_from_n8n_is_processed_but_its_reply_is_not_queued
     assert ticket["reply_error"] == DEMO_REPLY_NOT_SENT
 
 
+@pytest.mark.asyncio
+async def test_in_demo_mode_a_decision_repaired_from_its_graph_is_not_queued_either(
+    pool: AsyncConnectionPool, empty_database: str
+) -> None:
+    """The repair branch of decide_ticket (the graph has the decision, the row missed it)
+    also follows demo mode."""
+    agent = mock_agent(pool, empty_database)
+    created = await service.create_ticket(pool, new_ticket(REFUND))
+    paused = await service.process_ticket(pool, agent, created.ticket.id, demo_mode=True)
+    await agent.resume(str(paused.id), HumanDecision(action="approve"), "Ana")
+
+    with pytest.raises(service.TicketNotAwaitingApproval):
+        await service.decide_ticket(
+            pool,
+            agent,
+            paused.id,
+            HumanDecision(action="reject"),
+            decided_by="Ben",
+            demo_mode=True,
+        )
+
+    repaired = await service.get_ticket(pool, paused.id, MOCK_EMBEDDING_MODEL)
+    assert repaired.status == "approved"
+    assert repaired.reply_status == "none"
+    assert repaired.reply_error == DEMO_REPLY_NOT_SENT
+
+
+@pytest.mark.asyncio
+async def test_process_pending_follows_demo_mode(
+    pool: AsyncConnectionPool, empty_database: str
+) -> None:
+    created = await service.create_ticket(pool, new_ticket(ORDER_STATUS))
+
+    statuses = await process_pending(settings_for(empty_database, demo_mode=True))
+
+    assert statuses == {"auto_approved": 1}
+    ticket = await service.get_ticket(pool, created.ticket.id, MOCK_EMBEDDING_MODEL)
+    assert ticket.reply_status == "none"
+    assert ticket.reply_error == DEMO_REPLY_NOT_SENT
+
+
 # --- The daily demo reset -------------------------------------------------------------------
 
 
@@ -512,7 +561,9 @@ async def test_the_reset_deletes_every_ticket_and_its_data_and_reseeds_the_demo(
     spend_before = await current_spend(pool)
     settings = settings_for(empty_database, demo_mode=True, reports_enabled=True)
 
-    result = await reset_demo(settings, pool, mock_agent(pool, empty_database), seed=True)
+    result = await reset_demo(
+        settings, pool, mock_agent(pool, empty_database), seed=True, force=False
+    )
 
     assert result.ran
     assert result.deleted_tickets == 1
@@ -543,8 +594,8 @@ async def test_the_reset_is_idempotent(pool: AsyncConnectionPool, empty_database
     settings = settings_for(empty_database, demo_mode=True)
     agent = mock_agent(pool, empty_database)
 
-    first = await reset_demo(settings, pool, agent, seed=True)
-    second = await reset_demo(settings, pool, agent, seed=True)
+    first = await reset_demo(settings, pool, agent, seed=True, force=False)
+    second = await reset_demo(settings, pool, agent, seed=True, force=False)
 
     assert first.seeded_tickets == second.seeded_tickets == len(DEMO_TICKETS)
     assert second.deleted_tickets == len(DEMO_TICKETS)
@@ -558,7 +609,9 @@ async def test_without_the_seed_the_reset_only_deletes(
     await visitor_data(pool, empty_database)
     settings = settings_for(empty_database, demo_mode=True)
 
-    result = await reset_demo(settings, pool, mock_agent(pool, empty_database), seed=False)
+    result = await reset_demo(
+        settings, pool, mock_agent(pool, empty_database), seed=False, force=False
+    )
 
     assert result.ran
     assert result.seeded_tickets is None
@@ -574,7 +627,9 @@ async def test_a_reset_running_elsewhere_makes_this_one_skip(
 
     with psycopg.connect(empty_database, autocommit=True) as other_instance:
         other_instance.execute("SELECT pg_advisory_lock(%s)", (DEMO_RESET_LOCK_ID,))
-        result = await reset_demo(settings, pool, mock_agent(pool, empty_database), seed=True)
+        result = await reset_demo(
+            settings, pool, mock_agent(pool, empty_database), seed=True, force=False
+        )
 
     assert not result.ran
     assert await ticket_ids(pool) == {visitor_ticket.id}

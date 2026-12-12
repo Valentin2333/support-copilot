@@ -8,7 +8,7 @@ Use demo mode only with a database that holds demo data: the daily reset deletes
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DEMO_MODE` | `false` | `true` on the public demo only. The API never emails a reply and resets the data daily; the dashboard shows the demo banner and the password on the sign-in page. docker-compose passes the same value to `api` and `web`; set it in one place. |
+| `DEMO_MODE` | `false` | `true` on the public demo only. The API never emails a reply and resets the data daily; the dashboard shows the demo banner and, only once the API confirms demo mode in `GET /dashboard/config`, the password on the sign-in page. docker-compose passes the same value to `api` and `web`; set it in one place. |
 | `DEMO_RESET_HOUR_UTC` | 3 | The hour (0 to 23, UTC) of the daily reset. |
 | `DEMO_RESET_ALLOW_REAL_LLM` | `false` | With `LLM_MOCK=false`, the scheduled reset re-seeds the demo only if this is `true` (the seed then spends from the budget). Otherwise it deletes and leaves the demo empty, with a warning in the log. |
 | `LLM_DAILY_BUDGET_USD` | 1.00 | Spend limit per UTC day for real LLM calls, in every mode, not only the demo. `0` allows no real call. Mock calls cost nothing and are never refused. |
@@ -88,8 +88,19 @@ What you see: new tickets end up `failed` with "classify failed: daily LLM budge
 
    Test-form tickets count against the test form's caps when reprocessed.
 
-Calls without a known price are counted at $0.01 each when they may have been billed, and calls already running when the budget is reached still finish, so the day's real spend can end slightly above the budget (cents with the default model). See ADR 0009.
+Calls without a known price are counted at $0.01 each when they may have been billed. The budget is checked before each call, not reserved, so calls already running, other API instances or CLIs, and policy searches can take the day's real spend slightly above it (cents with the default model). See ADR 0009 for the full list.
+
+Commands that log no calls (the eval suite and policy ingest) run outside the budget on purpose; any other command that makes real calls without the budget installed is refused with "daily LLM budget could not be checked".
 
 ## Turning demo mode off
 
 Set `DEMO_MODE=false` and recreate `api` and `web` (`docker compose up -d api web`). Replies approved while demo mode was on stay `none` (not sent) and are never queued afterwards; a customer who must get one is answered by hand. The reset stops with the flag.
+
+Replies that were already `pending` (or stuck in `sending`) when demo mode was turned on were held back, not cancelled: once it is off, the next claim emails the pending ones, and a stuck one can be retried again. Check before turning it off:
+
+```sql
+SELECT id, customer_email, reply_status, decided_at FROM tickets
+WHERE reply_status IN ('pending', 'sending') ORDER BY decided_at;
+```
+
+Set any that must not go out to `none` first (`UPDATE tickets SET reply_status = 'none', reply_claim_id = NULL, reply_claimed_at = NULL WHERE id = '...'`).

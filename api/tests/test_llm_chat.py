@@ -14,6 +14,9 @@ from app.agent.schemas import TicketClassification
 from app.config import Settings
 from app.llm.chat import ChatClient, ChatMessage, LLMError, parse_structured_answer
 
+# The provider is faked here; these tests exercise real-mode code without a spend ledger.
+pytestmark = pytest.mark.usefixtures("unmetered_llm")
+
 FAKE_KEY = "sk-test-not-a-real-key"
 REAL_SETTINGS = Settings(
     llm_mock=False, openrouter_api_key=SecretStr(FAKE_KEY), llm_model="openrouter/test/chat"

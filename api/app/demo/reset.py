@@ -76,6 +76,10 @@ DELETE_STATEMENTS: tuple[LiteralString, ...] = (
 )
 
 
+class ResetNotAllowed(RuntimeError):
+    """DEMO_MODE is false and the reset was not forced."""
+
+
 @dataclass(frozen=True)
 class ResetResult:
     ran: bool  # False: another instance holds the lock, nothing was done
@@ -90,10 +94,14 @@ async def reset_demo(
     agent: TicketAgent,
     *,
     seed: bool,
+    force: bool,
     extra: int = 0,
 ) -> ResetResult:
-    """Delete the demo data and, if `seed`, re-seed it. The caller decides whether a reset
-    is allowed (DEMO_MODE) and installs the call log and the daily budget."""
+    """Delete the demo data and, if `seed`, re-seed it. Refuses (ResetNotAllowed) unless
+    DEMO_MODE is true or `force` (the command's --force). The caller installs the call
+    log and the daily budget."""
+    if not settings.demo_mode and not force:
+        raise ResetNotAllowed("DEMO_MODE is not true: the demo reset deletes every ticket")
     async with await psycopg.AsyncConnection.connect(
         settings.database_url, autocommit=True, connect_timeout=CONNECT_TIMEOUT_S
     ) as lock_conn:
@@ -150,7 +158,7 @@ def seed_allowed(settings: Settings, allow_real_llm: bool) -> bool:
 # --- The command ---------------------------------------------------------------------
 
 
-async def reset_from_command(settings: Settings, extra: int) -> ResetResult:
+async def reset_from_command(settings: Settings, extra: int, *, force: bool) -> ResetResult:
     """`reset_demo` with a pool and agent of its own, the call log and the daily budget."""
     pool = create_pool(settings.database_url)
     await pool.open(wait=True, timeout=10)
@@ -158,7 +166,7 @@ async def reset_from_command(settings: Settings, extra: int) -> ResetResult:
         agent = create_ticket_agent(pool, settings, SeedOrdersProvider())
         ledger = PostgresSpendLedger(pool)
         async with llm_call_logging(PostgresCallLog(pool), settings), daily_budget(ledger):
-            return await reset_demo(settings, pool, agent, seed=True, extra=extra)
+            return await reset_demo(settings, pool, agent, seed=True, force=force, extra=extra)
     finally:
         await pool.close()
 
@@ -200,7 +208,8 @@ def main() -> None:
         sys.exit(reason)
 
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
-    result = asyncio.run(reset_from_command(settings, args.extra), loop_factory=loop_factory)
+    resetting = reset_from_command(settings, args.extra, force=args.force)
+    result = asyncio.run(resetting, loop_factory=loop_factory)
     if not result.ran:
         sys.exit("Another process is resetting the demo right now; nothing was done.")
     logger.info(

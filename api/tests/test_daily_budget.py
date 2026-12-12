@@ -6,7 +6,9 @@ import asyncio
 import random
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 import pytest_asyncio
@@ -17,7 +19,7 @@ from app.agent.schemas import TicketClassification
 from app.config import Settings
 from app.dashboard.routes import budget_reached
 from app.llm import daily_budget
-from app.llm.chat import ChatClient, LLMError
+from app.llm.chat import ChatClient, LLMError, ProviderReply
 from app.llm.daily_budget import (
     UNPRICED_CALL_ESTIMATE_USD,
     DailyBudgetReached,
@@ -26,6 +28,7 @@ from app.llm.daily_budget import (
     check_daily_budget,
     is_budget_reached,
     next_budget_reset,
+    unmetered,
 )
 from app.llm.embeddings import embed_texts
 
@@ -141,9 +144,24 @@ async def test_mock_mode_is_never_refused(ledger: FakeLedger) -> None:
 
 
 @pytest.mark.asyncio
-async def test_without_a_ledger_nothing_is_counted_or_refused() -> None:
-    """Commands that log no calls (evals, ingest) are outside the budget by design."""
-    await check_daily_budget(real_settings(llm_daily_budget_usd=0))
+async def test_without_a_ledger_a_real_call_is_refused(caplog: pytest.LogCaptureFixture) -> None:
+    with pytest.raises(DailyBudgetUnknown):
+        await check_daily_budget(real_settings())
+    assert "no daily budget ledger is installed" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_only_an_explicit_opt_out_allows_real_calls_without_a_ledger() -> None:
+    """The eval suite and policy ingest log no calls and opt out with `unmetered()`."""
+    with unmetered():
+        await check_daily_budget(real_settings())
+    with pytest.raises(DailyBudgetUnknown):
+        await check_daily_budget(real_settings())  # the opt-out ended with the block
+
+
+@pytest.mark.asyncio
+async def test_without_a_ledger_mock_mode_still_works() -> None:
+    await check_daily_budget(Settings(llm_mock=True))
 
 
 @pytest.mark.asyncio
@@ -230,6 +248,66 @@ async def test_each_retry_checks_the_budget_again(
 
     client = ChatClient(real_settings(), sleep=no_wait, rng=random.Random(1))  # noqa: S311
     monkeypatch.setattr(client, "_send_once", timing_out)
+
+    with pytest.raises(DailyBudgetReached):
+        await client.complete(
+            task="classify",
+            messages=[{"role": "user", "content": "Where is #1042?"}],
+            output_model=TicketClassification,
+            mock=classification,
+        )
+
+    assert attempts == 1
+    assert ledger.reads == 2
+
+
+@pytest.mark.asyncio
+async def test_the_fallback_model_checks_the_budget_before_its_attempt(
+    ledger: FakeLedger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No retries on the main model; its one attempt times out, and the budget is reached
+    before the fallback model's attempt."""
+    ledger.spends = [spend(0.5), spend(1.0)]
+    models: list[str] = []
+
+    async def timing_out(task: str, messages: Any, output_model: Any, plan: Any, budget: Any):
+        models.append(plan.model)
+        raise TimeoutError
+
+    settings = real_settings(llm_max_retries=0, llm_fallback_model="openrouter/test/fallback")
+    client = ChatClient(settings)
+    monkeypatch.setattr(client, "_send_once", timing_out)
+
+    with pytest.raises(DailyBudgetReached):
+        await client.complete(
+            task="classify",
+            messages=[{"role": "user", "content": "Where is #1042?"}],
+            output_model=TicketClassification,
+            mock=classification,
+        )
+
+    assert models == [settings.llm_model]  # the fallback never started
+    assert ledger.reads == 2
+
+
+@pytest.mark.asyncio
+async def test_the_second_try_after_an_unusable_answer_checks_the_budget(
+    ledger: FakeLedger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ledger.spends = [spend(0.5), spend(1.0)]
+    attempts = 0
+
+    async def unusable(
+        task: str, messages: Any, output_model: Any, plan: Any, budget: Any
+    ) -> ProviderReply:
+        nonlocal attempts
+        attempts += 1
+        message = SimpleNamespace(content="not json at all")
+        response = SimpleNamespace(choices=[SimpleNamespace(message=message)])
+        return ProviderReply(response=response, call_id=uuid4(), plan=plan)
+
+    client = ChatClient(real_settings())
+    monkeypatch.setattr(client, "_send_once", unusable)
 
     with pytest.raises(DailyBudgetReached):
         await client.complete(

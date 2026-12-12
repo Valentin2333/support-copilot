@@ -38,7 +38,8 @@ from app.tickets import service
 from app.tickets.models import NewTicket
 from tests.dashboard import TEST_DASHBOARD_SECRET, dashboard_client
 
-pytestmark = pytest.mark.integration
+# Real-mode calls with a faked provider and no spend ledger: outside the daily budget.
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("unmetered_llm")]
 
 TICKET_SUBJECT = "Where is my order #1042?"
 TICKET_BODY = "Hi, when will order #1042 arrive? My card ends in 4242. Thanks, Zoë Quist"

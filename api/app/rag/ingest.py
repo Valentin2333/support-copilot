@@ -16,6 +16,7 @@ from pathlib import Path
 import psycopg
 
 from app.config import Settings, get_settings
+from app.llm.daily_budget import unmetered
 from app.llm.embeddings import active_embedding_model, embed_texts
 from app.rag.chunking import Chunk, chunk_document, parse_markdown, sha256_hex
 from app.rag.vectors import to_pgvector
@@ -208,7 +209,10 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     # psycopg's async mode needs the selector event loop on Windows.
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
-    report = asyncio.run(run_ingest(get_settings()), loop_factory=loop_factory)
+    # Outside the daily LLM budget: ingest logs no calls, embeds only new or changed chunks,
+    # and runs before the API starts (docker-entrypoint.sh). docs/adr/0009.
+    with unmetered():
+        report = asyncio.run(run_ingest(get_settings()), loop_factory=loop_factory)
     logger.info(
         "Policy ingest complete (%s): %d documents, %d chunks, %d embedded, %d unchanged, "
         "%d deleted",

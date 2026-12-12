@@ -12,9 +12,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main
+from app.analytics.scheduler import WeeklyReportScheduler
 from app.config import Settings
-from app.demo.reset import ResetResult, refusal, seed_allowed
+from app.demo.reset import ResetNotAllowed, ResetResult, refusal, reset_demo, seed_allowed
 from app.demo.scheduler import DemoResetScheduler
+from app.intake.runner import IntakeRunner
+from app.llm import call_log, daily_budget
 from app.main import create_app, start_demo_reset_scheduler
 
 UNREACHABLE_DB = "postgresql://nobody:nothing@127.0.0.1:1/none"
@@ -137,7 +140,10 @@ async def test_the_scheduled_reset_seeds_with_a_real_model_only_when_allowed(
 ) -> None:
     calls: list[bool] = []
 
-    async def fake_reset(settings: Settings, pool: Any, agent: Any, *, seed: bool) -> ResetResult:
+    async def fake_reset(
+        settings: Settings, pool: Any, agent: Any, *, seed: bool, force: bool
+    ) -> ResetResult:
+        assert not force  # the scheduled reset never forces
         calls.append(seed)
         return DONE
 
@@ -156,6 +162,40 @@ async def test_the_scheduled_reset_seeds_with_a_real_model_only_when_allowed(
 def test_no_reset_scheduler_without_demo_mode() -> None:
     settings = Settings(database_url=UNREACHABLE_DB, demo_mode=False)
     assert start_demo_reset_scheduler(settings, pool=None, agent=None) is None  # type: ignore[arg-type]
+
+
+def test_on_shutdown_the_schedulers_and_runner_stop_while_the_budget_is_still_installed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nothing that can call an LLM may outlive the call log and the daily budget."""
+    seen: list[tuple[str, bool, bool]] = []
+
+    def recording(name: str, close: Any) -> Any:
+        async def wrapper(self: Any, *args: Any, **kwargs: Any) -> None:
+            seen.append((name, daily_budget._ledger is not None, call_log.logging_enabled()))
+            await close(self, *args, **kwargs)
+
+        return wrapper
+
+    monkeypatch.setattr(DemoResetScheduler, "close", recording("demo", DemoResetScheduler.close))
+    monkeypatch.setattr(
+        WeeklyReportScheduler, "close", recording("reports", WeeklyReportScheduler.close)
+    )
+    monkeypatch.setattr(IntakeRunner, "close", recording("runner", IntakeRunner.close))
+    app = create_app(Settings(database_url=UNREACHABLE_DB, demo_mode=True, reports_enabled=True))
+    with TestClient(app):
+        pass
+
+    assert seen == [("reports", True, True), ("demo", True, True), ("runner", True, True)]
+    assert daily_budget._ledger is None  # and the budget is gone afterwards
+
+
+@pytest.mark.asyncio
+async def test_the_reset_refuses_without_demo_mode_unless_forced() -> None:
+    settings = Settings(database_url=UNREACHABLE_DB, demo_mode=False)
+
+    with pytest.raises(ResetNotAllowed):
+        await reset_demo(settings, None, None, seed=True, force=False)  # type: ignore[arg-type]
 
 
 # --- The command --------------------------------------------------------------------------

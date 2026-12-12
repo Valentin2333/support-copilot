@@ -10,31 +10,45 @@ What counts (`SPENT_TODAY_SQL`):
 
 - Real calls since 00:00 UTC. Mock calls cost nothing and are left out.
 - A call with a known cost counts that cost.
-- A call without a known cost is counted at `UNPRICED_CALL_ESTIMATE_USD` when it may have
-  been billed: it returned tokens (the provider answered, but LiteLLM had no price), or it
-  timed out (the provider may have finished and billed it anyway). A plain error (bad
-  request, rate limit, provider down) has no tokens and is not billed, so it counts 0;
-  otherwise an outage would use up the day's budget without spending anything.
+- A call without a known cost is counted at `UNPRICED_CALL_ESTIMATE_USD` whenever it may
+  have been billed: it succeeded (even if the provider reported no usage), it returned
+  tokens, its answer was unusable (`InvalidStructuredOutput`: the call itself was paid),
+  or it timed out (the provider may have finished and billed it anyway). A plain error
+  (bad request, rate limit, provider down) has no tokens and is not billed, so it counts
+  0; otherwise an outage would use up the day's budget without spending anything.
 
 Where it applies: wherever a ledger is installed with `daily_budget(...)`, which is the
 same places that log calls (the API for its lifetime, the demo seed and reset, and
-process_pending). The eval suite and policy ingest log nothing, so their calls are neither
-counted nor capped; both are run by an operator, the evals only with `--allow-real-llm`.
+process_pending). Anywhere else a real call fails closed (`DailyBudgetUnknown`), unless
+the caller has explicitly opted out with `unmetered()`. Only the eval suite and policy
+ingest do: they log no calls, so there is nothing to count against, and both are run by
+an operator (the evals refuse a real model without `--allow-real-llm`).
 
-Not a hard ceiling. Concurrent calls each check before they start, and LiteLLM writes a
-success row a moment after the call returns, so calls already in flight when the budget
-is reached still finish. The overshoot is bounded by the calls running at that moment
-(INTAKE_MAX_CONCURRENCY agent runs per API instance, plus the odd policy search) times the
-cost of one attempt: cents with the default model. Serialising every call behind a lock
-would make it exact, at the price of running one LLM call at a time; not worth it here.
+Not a hard ceiling. The check is a read before each attempt, not a reservation, so what
+is spent after the budget is reached comes from:
+
+- calls already running at that moment: up to INTAKE_MAX_CONCURRENCY agent runs per API
+  instance, a demo reset's seed (it runs outside that limit), and any number of policy
+  searches (one embedding call each; they are not rate-limited);
+- other processes checking at the same time: several API instances, or a CLI
+  (process_pending, seed_demo, the reset) running next to the API;
+- LiteLLM writing success rows from a background queue a moment after the call returns,
+  so a check right after can miss the last few calls;
+- rows that are never written: logging is best-effort (`record_call` swallows errors), so a
+  call made while the database rejects inserts is not counted at all.
+
+Each of these adds at most one attempt per call involved, so with the default model the
+overshoot is normally cents; it is unbounded only in the last case, which needs the
+database to refuse inserts while still answering the spend query. Serialising every call
+behind a lock would make it exact, at the price of running one LLM call at a time.
 
 If the spend cannot be read (database down), the call is refused too (fail closed):
 `DailyBudgetUnknown`.
 """
 
 import logging
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from typing import Protocol
@@ -43,6 +57,7 @@ from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
 from app.config import Settings
+from app.llm.call_log import INVALID_OUTPUT_ERROR
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +71,9 @@ POOL_TIMEOUT_S = 2.0
 SPENT_TODAY_SQL = """
 SELECT coalesce(sum(cost_usd), 0)::float8 AS known_usd,
        count(*) FILTER (WHERE cost_usd IS NULL
-                          AND (prompt_tokens IS NOT NULL OR status = 'timeout')) AS unpriced_calls
+                          AND (prompt_tokens IS NOT NULL
+                               OR status IN ('ok', 'timeout')
+                               OR error_type = %(invalid_output)s)) AS unpriced_calls
 FROM llm_calls
 WHERE NOT is_mock
   AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
@@ -104,7 +121,7 @@ class PostgresSpendLedger:
 
 
 async def spent_today(conn: AsyncConnection) -> DailySpend:
-    cursor = await conn.execute(SPENT_TODAY_SQL)
+    cursor = await conn.execute(SPENT_TODAY_SQL, {"invalid_output": INVALID_OUTPUT_ERROR})
     row = await cursor.fetchone()
     if row is None:  # an aggregate always returns one row
         raise RuntimeError("the spend query returned no row")
@@ -114,6 +131,7 @@ async def spent_today(conn: AsyncConnection) -> DailySpend:
 # --- The active ledger ---------------------------------------------------------------
 
 _ledger: SpendLedger | None = None
+_unmetered = False
 
 
 @asynccontextmanager
@@ -127,11 +145,28 @@ async def daily_budget(ledger: SpendLedger) -> AsyncIterator[None]:
         _ledger = previous
 
 
+@contextmanager
+def unmetered() -> Iterator[None]:
+    """Allow real calls without a ledger while this block runs: outside the budget. Only
+    for operator commands that log no calls (the eval suite, policy ingest)."""
+    global _unmetered
+    previous, _unmetered = _unmetered, True
+    try:
+        yield
+    finally:
+        _unmetered = previous
+
+
 async def check_daily_budget(settings: Settings) -> None:
     """Raise DailyBudgetReached (or DailyBudgetUnknown) if no real call may start now."""
-    ledger = _ledger
-    if settings.llm_mock or ledger is None:
+    if settings.llm_mock:
         return
+    ledger = _ledger
+    if ledger is None:
+        if _unmetered:
+            return
+        logger.warning("A real LLM call was refused: no daily budget ledger is installed")
+        raise DailyBudgetUnknown
     budget = settings.llm_daily_budget_usd
     if budget <= 0:
         raise DailyBudgetReached

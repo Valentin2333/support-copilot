@@ -37,6 +37,9 @@ from app.llm.call_log import (
 )
 from app.llm.chat import ChatClient, ChatMessage, LLMError
 
+# The provider is faked here; these tests exercise real-mode code without a spend ledger.
+pytestmark = pytest.mark.usefixtures("unmetered_llm")
+
 FAKE_KEY = "sk-test-not-a-real-key"
 MAIN_MODEL = "openrouter/test/main"
 FALLBACK_MODEL = "openrouter/test/fallback"
