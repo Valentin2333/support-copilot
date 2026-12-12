@@ -107,6 +107,8 @@ It refuses to use a real model unless given `--allow-real-llm` (processing costs
 
 ## A model provider outage: tickets in 'failed'
 
+(Tickets that failed with "daily LLM budget reached" are not an outage: see [the demo runbook](demo.md#when-the-daily-llm-budget-is-reached).)
+
 When the model provider is down (or the key is wrong, or the account is out of credit), every run fails after its retries and fallback (ADR 0004), and the ticket becomes `failed` with a short error such as `draft_reply failed: ...`. Nothing retries failed tickets automatically.
 
 1. Confirm the cause: the ticket's `error` in `GET /tickets/{id}`, and the error rate and error types in `GET /stats` or the `llm_calls` table.
@@ -152,7 +154,7 @@ curl -X POST http://127.0.0.1:8000/tickets/<ticket id>/reply/retry \
   -H "Authorization: Bearer $DASHBOARD_API_TOKEN" -H "X-Copilot-Actor: ops"
 ```
 
-It answers 200 with the ticket for a `failed` reply, or for one in `sending` whose claim is at least 15 minutes old; 409 otherwise (too early, already sent, or nothing to send). A retried stuck reply can reach the customer twice; that is why the API never does this by itself.
+It answers 200 with the ticket for a `failed` reply, or for one in `sending` whose claim is at least 15 minutes old; 409 otherwise (too early, already sent, nothing to send, or `DEMO_MODE` is on). A retried stuck reply can reach the customer twice; that is why the API never does this by itself.
 
 ## Things that are never sent
 
@@ -160,3 +162,4 @@ It answers 200 with the ticket for a `failed` reply, or for one in `sending` who
 - Test-form tickets (`source` `test_form`): their reply is shown in the dashboard only.
 - Demo and eval tickets (`source` `demo` or `eval`): their addresses are made up.
 - Tickets approved before migration 0005: they were backfilled to `none`.
+- Anything at all while `DEMO_MODE` is true: the claim hands out nothing, approved replies are stored as not sent (`reply_error` says why) and retry answers 409. See [the demo runbook](demo.md).

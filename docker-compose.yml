@@ -40,6 +40,12 @@ services:
       # Shared with the web service in the same way.
       DASHBOARD_API_TOKEN: ${DASHBOARD_API_TOKEN:-}
       TEST_FORM_SECRET: ${TEST_FORM_SECRET:-}
+      # Public demo safeguards (docs/adr/0009-public-demo-safeguards.md). DEMO_MODE is the
+      # same variable the web service gets, so the API and the dashboard always agree.
+      DEMO_MODE: ${DEMO_MODE:-false}
+      DEMO_RESET_HOUR_UTC: ${DEMO_RESET_HOUR_UTC:-3}
+      DEMO_RESET_ALLOW_REAL_LLM: ${DEMO_RESET_ALLOW_REAL_LLM:-false}
+      LLM_DAILY_BUDGET_USD: ${LLM_DAILY_BUDGET_USD:-1.00}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:
