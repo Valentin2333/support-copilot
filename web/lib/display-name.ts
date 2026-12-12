@@ -87,7 +87,11 @@ export function checkDisplayName(raw: string): NameCheck {
     return { ok: false, message: "Use letters, numbers, spaces and punctuation only." };
   }
   if (isReservedName(name)) {
-    return { ok: false, message: "That name is used by the system. Enter your own name." };
+    return {
+      ok: false,
+      message:
+        "This name is reserved for the system, so decisions under it could be mistaken for automatic ones. Use your own name.",
+    };
   }
   return { ok: true, name };
 }

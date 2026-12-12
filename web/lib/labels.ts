@@ -222,17 +222,51 @@ export function reasonExplanation(reason: ApprovalReason, thresholdPercent: numb
   return APPROVAL_REASON[reason].explanation.replace("{threshold}", `${thresholdPercent}%`);
 }
 
-/** Reasons grouped in the slip's fixed order; groups with no reasons are left out. */
+/** The DESIGN 16.3 table order: within a group, the most serious reason comes first. */
+const REASON_ORDER: readonly ApprovalReason[] = [
+  "prompt_injection_suspected",
+  "credential_language",
+  "mixed_script",
+  "order_email_mismatch",
+  "refund_request",
+  "money_in_ticket",
+  "money_in_draft",
+  "draft_promises_money",
+  "model_written_reply",
+  "no_citations",
+  "invalid_citations",
+  "draft_unverified_content",
+  "unrecognized_request",
+  "low_confidence",
+  "non_english",
+  "complaint",
+  "order_not_found",
+  "delivery_overdue",
+  "category_not_auto_approvable",
+];
+
+const reasonRank = (reason: ApprovalReason) => {
+  const index = REASON_ORDER.indexOf(reason);
+  return index === -1 ? REASON_ORDER.length : index;
+};
+
+/**
+ * Reasons grouped in the slip's fixed group order, each group in the 16.3 table order;
+ * groups with no reasons are left out.
+ */
 export function groupReasons(reasons: readonly ApprovalReason[]) {
   const groups = new Map<ReasonGroup, ApprovalReason[]>();
-  for (const reason of reasons) {
+  for (const reason of new Set(reasons)) {
     const group = APPROVAL_REASON[reason]?.group;
     if (!group) continue;
     groups.set(group, [...(groups.get(group) ?? []), reason]);
   }
   return [...groups.entries()]
     .sort(([a], [b]) => REASON_GROUPS[a].order - REASON_GROUPS[b].order)
-    .map(([group, items]) => ({ group, reasons: items }));
+    .map(([group, items]) => ({
+      group,
+      reasons: [...items].sort((a, b) => reasonRank(a) - reasonRank(b)),
+    }));
 }
 
 /** UI rule (DESIGN 16.3): refund category or any Money reason. The API enforces approval anyway. */

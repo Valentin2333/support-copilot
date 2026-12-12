@@ -7,7 +7,8 @@ export function SkeletonBlock({ className }: { className?: string }) {
 
 /**
  * A loading region: aria-busy, one visually hidden label, and blocks that appear after
- * 200 ms so near-instant loads do not flash.
+ * 200 ms so near-instant loads do not flash. `className` lays out the blocks themselves
+ * (spacing between them), so skeletons keep the real layout's rhythm (DESIGN 14.16).
  */
 export function SkeletonRegion({
   label,
@@ -19,11 +20,11 @@ export function SkeletonRegion({
   className?: string;
 }) {
   return (
-    <div aria-busy="true" className={className}>
+    <div aria-busy="true" className="relative">
       <span className="sr-only" role="status">
         {label}
       </span>
-      <div className="skeleton-region">{children}</div>
+      <div className={cn("skeleton-region", className)}>{children}</div>
     </div>
   );
 }

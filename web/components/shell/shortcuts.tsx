@@ -265,7 +265,9 @@ function ShortcutsDialog({
                 <span className="sr-only">{row.keys.join(row.together ? " plus " : " then ")}</span>
                 <span className="inline-flex gap-1" aria-hidden="true">
                   {row.keys.map((key) => (
-                    <Kbd key={key}>{key}</Kbd>
+                    <Kbd key={key} always>
+                      {key}
+                    </Kbd>
                   ))}
                 </span>
               </td>

@@ -1,11 +1,23 @@
 import { expect, test } from "@playwright/test";
+import { getSummary } from "./support";
 
 test.describe("stats and reports", () => {
   test("stats: KPI strips, charts with table views, window switch", async ({ page }) => {
     await page.goto("/stats");
     await expect(page.getByRole("heading", { level: 1, name: "Stats" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Tickets and decisions" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "AI cost and reliability" })).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Tickets and decisions · last 7 days" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "AI cost and reliability · last 7 days" }),
+    ).toBeVisible();
+
+    // "Now" is the live count, the same as the Inbox badge (D-31).
+    const live = (await getSummary()).by_status.awaiting_approval ?? 0;
+    const needsApproval = page.getByTestId("kpi-needs-approval");
+    await expect(needsApproval).toContainText("Needs approval now");
+    await expect(needsApproval.locator("dd").first()).toHaveText(live.toLocaleString("en-GB"));
+    await expect(needsApproval).toContainText(/of them received in the last 7 days/);
     await expect(page.getByRole("heading", { name: "Tickets per day" })).toBeVisible();
 
     const panel = page.getByRole("region", { name: "Tickets per day" });

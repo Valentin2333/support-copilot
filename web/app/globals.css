@@ -251,6 +251,9 @@
 /* Landscape phones: below 480 px of height the decision bar stops being sticky (DESIGN 13). */
 @custom-variant short (@media (max-height: 30rem));
 
+/* Key caps and key mentions: only on wide screens with a fine pointer (DESIGN 22.4, D-35). */
+@custom-variant keys (@media (min-width: 80rem) and (pointer: fine));
+
 /* Sign-in: vertically centered only when there is room (DESIGN 21.1). */
 @custom-variant tall (@media (min-height: 37.5rem));
 
@@ -309,6 +312,12 @@
   :focus-visible {
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
+  }
+
+  /* Script-only focus targets (headings, dialog titles, the error summary) are not controls,
+     so they show no ring; screen readers still announce them (DESIGN 22.2, D-39). */
+  [tabindex="-1"]:focus-visible {
+    outline: none;
   }
 
   h1,

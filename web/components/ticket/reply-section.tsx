@@ -5,30 +5,29 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Field, TextArea } from "@/components/ui/fields";
 import { formatNumber } from "@/lib/format";
+import type { ReplyPresentation } from "@/lib/reply-heading";
 import { Section } from "./section";
 
 export const MAX_REPLY_CHARS = 10_000;
 
-/** The AI draft, or the final reply once decided (DESIGN 21.3 section 5). Plain text only. */
+/**
+ * The AI draft, or the reply once decided (DESIGN 21.3 section 5, 16.5). Plain text only.
+ * Heading, helper line and disclosure come from `replyPresentation` (status and
+ * decision_action, D-32).
+ */
 export function ReplyView({
   to,
   subject,
-  draft,
-  finalReply,
-  decided,
+  presentation,
 }: {
   to: string;
   subject: string;
-  draft: string | null;
-  finalReply: string | null;
-  decided: boolean;
+  presentation: ReplyPresentation;
 }) {
-  const edited = decided && finalReply !== null && draft !== null && finalReply !== draft;
-  const text = decided ? (finalReply ?? draft) : draft;
-  const title = decided ? (edited ? "Final reply (edited)" : "Final reply") : "AI draft";
+  const { title, aiGenerated, helper, text, disclosure } = presentation;
   if (text === null) {
     return (
-      <Section title="AI draft" testId="reply">
+      <Section title={title} testId="reply">
         <p className="text-body text-fg-tertiary">No draft was written for this ticket.</p>
       </Section>
     );
@@ -36,14 +35,19 @@ export function ReplyView({
   return (
     <Section
       title={title}
-      tag={edited ? undefined : "AI-generated"}
+      tag={aiGenerated ? "AI-generated" : undefined}
       testId="reply"
       actions={<CopyButton value={text} label="Copy reply" />}
     >
+      {helper ? (
+        <p data-testid="reply-helper" className="text-small text-fg-secondary wrap-anywhere">
+          {helper}
+        </p>
+      ) : null}
       <ReplyCard to={to} subject={subject} text={text} />
-      {edited && draft ? (
-        <Disclosure summary="Show original AI draft" buttonClassName="text-small text-fg-accent">
-          <ReplyCard to={to} subject={subject} text={draft} />
+      {disclosure ? (
+        <Disclosure summary={disclosure.label} buttonClassName="text-small text-fg-accent">
+          <ReplyCard to={to} subject={subject} text={disclosure.text} />
         </Disclosure>
       ) : null}
     </Section>

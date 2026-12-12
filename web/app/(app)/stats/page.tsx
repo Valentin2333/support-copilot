@@ -19,7 +19,7 @@ import {
 } from "@/lib/format";
 import { REPLY_STATUS } from "@/lib/labels";
 import { REPLY_STATUSES, type Stats } from "@/lib/schemas";
-import { getStats, STATS_WINDOWS, type StatsWindow } from "@/lib/server/data";
+import { getStats, getTicketCounts, STATS_WINDOWS, type StatsWindow } from "@/lib/server/data";
 
 export const metadata: Metadata = { title: "Stats" };
 
@@ -31,20 +31,34 @@ function parseWindow(raw: string | string[] | undefined): StatsWindow {
 const rate = (value: number | null, precise = false) =>
   value === null ? null : formatPercent(value, precise);
 
-function decisionKpis(stats: Stats): Kpi[] {
+/**
+ * "Needs approval now" is the live count from GET /tickets/summary, the same source as the
+ * Inbox badge (DESIGN 21.4, D-31). Without it, the windowed figure is labelled as windowed.
+ */
+function needsApprovalKpi(stats: Stats, liveAwaiting: number | null): Kpi {
+  const days = stats.window.days;
+  const pending = formatNumber(stats.approvals.pending);
+  if (liveAwaiting === null) {
+    return {
+      label: `Needs approval, received in the last ${days} days`,
+      value: pending,
+      testId: "kpi-needs-approval",
+    };
+  }
+  return {
+    label: "Needs approval now",
+    value: formatNumber(liveAwaiting),
+    context: `${pending} of them received in the last ${days} days`,
+    testId: "kpi-needs-approval",
+  };
+}
+
+function decisionKpis(stats: Stats, liveAwaiting: number | null): Kpi[] {
   const a = stats.approvals;
   const decided = a.auto_approved + a.approved + a.edited + a.rejected;
   return [
-    {
-      label: "Tickets",
-      value: formatNumber(stats.tickets.total),
-      context: `last ${stats.window.days} days`,
-    },
-    {
-      label: "Needs approval now",
-      value: formatNumber(a.pending),
-      context: "waiting for a person",
-    },
+    needsApprovalKpi(stats, liveAwaiting),
+    { label: "Tickets", value: formatNumber(stats.tickets.total) },
     {
       label: "Auto-approved",
       value: rate(a.auto_approval_rate),
@@ -159,7 +173,8 @@ export default async function StatsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const days = parseWindow((await searchParams).days);
-  const result = await getStats(days);
+  const [result, counts] = await Promise.all([getStats(days), getTicketCounts()]);
+  const liveAwaiting = counts.ok ? (counts.data.by_status.awaiting_approval ?? 0) : null;
 
   const windowControl = (
     <SegmentedLinks
@@ -204,9 +219,15 @@ export default async function StatsPage({
       ) : (
         <>
           <div className="space-y-3">
-            <KpiStrip title="Tickets and decisions" items={decisionKpis(stats)} />
+            <KpiStrip
+              title={`Tickets and decisions · last ${days} days`}
+              items={decisionKpis(stats, liveAwaiting)}
+            />
             <div className="space-y-2">
-              <KpiStrip title="AI cost and reliability" items={aiKpis(stats)} />
+              <KpiStrip
+                title={`AI cost and reliability · last ${days} days`}
+                items={aiKpis(stats)}
+              />
               {stats.llm.mock_calls > 0 ? (
                 <p className="text-small text-fg-tertiary">
                   {plural(stats.llm.mock_calls, "mock-mode call")}{" "}

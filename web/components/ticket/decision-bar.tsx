@@ -69,9 +69,7 @@ export function DecisionBar({
           aria-keyshortcuts={editing ? "Control+Enter" : "a"}
           trailing={
             editing ? null : (
-              <Kbd className="ml-1 hidden border-accent-hover bg-accent-hover text-fg-inverse xl:inline-flex">
-                a
-              </Kbd>
+              <Kbd className="ml-1 border-accent-hover bg-accent-hover text-fg-inverse">a</Kbd>
             )
           }
         >
@@ -88,7 +86,7 @@ export function DecisionBar({
             icon={<PencilSimple size={16} aria-hidden="true" />}
             onClick={onEdit}
             aria-keyshortcuts="e"
-            trailing={<Kbd className="ml-1 hidden xl:inline-flex">e</Kbd>}
+            trailing={<Kbd className="ml-1">e</Kbd>}
           >
             Edit reply
           </Button>
@@ -100,7 +98,7 @@ export function DecisionBar({
           icon={<XCircle size={16} aria-hidden="true" />}
           onClick={onReject}
           aria-keyshortcuts="r"
-          trailing={<Kbd className="ml-1 hidden xl:inline-flex">r</Kbd>}
+          trailing={<Kbd className="ml-1">r</Kbd>}
         >
           Reject…
         </Button>

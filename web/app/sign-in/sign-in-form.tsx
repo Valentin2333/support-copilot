@@ -42,7 +42,7 @@ export function SignInForm({ next }: { next: string }) {
       <Field
         id="name"
         label="Your name"
-        helper="Shown on the decisions you make."
+        helper="Shown on the decisions you make. Up to 80 characters."
         error={state.errors.name}
       >
         {(describedBy) => (

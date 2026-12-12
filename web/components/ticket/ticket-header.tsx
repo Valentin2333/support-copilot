@@ -112,7 +112,7 @@ function NavButton({
   children: React.ReactNode;
 }) {
   return (
-    <Tooltip content={`${label} (${shortcut})`} side="bottom">
+    <Tooltip content={label} shortcut={shortcut} side="bottom">
       <button
         type="button"
         aria-label={label}

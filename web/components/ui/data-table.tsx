@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { cn } from "./cn";
 
 export type Column<Row> = {
@@ -13,7 +13,8 @@ export type Column<Row> = {
 /**
  * Data table (DESIGN 15.1): caption, column headers, 36 px rows with hairline dividers,
  * numbers right-aligned. It scrolls inside its own focusable region with the first column
- * sticky, so it never widens the page.
+ * sticky, so it never widens the page. The scroll region is a named group, not a landmark,
+ * so it never repeats the name of the panel around it.
  */
 export function DataTable<Row>({
   caption,
@@ -30,15 +31,19 @@ export function DataTable<Row>({
   rowKey: (row: Row) => string;
   className?: string;
 }) {
+  const captionId = useId();
   return (
-    <section
-      aria-label={caption}
+    // biome-ignore lint/a11y/useSemanticElements: a scroll container around a table is not a form fieldset; "group" names it without adding a landmark
+    <div
+      role="group"
+      aria-labelledby={captionId}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard (DESIGN 15.1)
       tabIndex={0}
-      className={cn("overflow-x-auto focus-visible:-outline-offset-2", className)}
+      className={cn("relative overflow-x-auto focus-visible:-outline-offset-2", className)}
     >
       <table className="w-full border-collapse text-body">
         <caption
+          id={captionId}
           className={captionHidden ? "sr-only" : "pb-2 text-left font-semibold text-heading"}
         >
           {caption}
@@ -80,7 +85,7 @@ export function DataTable<Row>({
           ))}
         </tbody>
       </table>
-    </section>
+    </div>
   );
 }
 

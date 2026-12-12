@@ -18,7 +18,7 @@ export default async function InboxPage() {
       <p className="max-w-sm text-body text-fg-tertiary">
         Select a ticket to see the email, the AI draft and its evidence.
       </p>
-      <p className="text-small text-fg-tertiary">
+      <p className="hidden text-small text-fg-tertiary keys:block">
         <Kbd>j</Kbd> / <Kbd>k</Kbd> to move through the queue
       </p>
     </div>

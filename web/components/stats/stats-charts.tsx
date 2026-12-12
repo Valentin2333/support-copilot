@@ -93,10 +93,7 @@ export function StatsCharts({ stats }: { stats: Stats }) {
     .filter(([, count]) => count > 0)
     .map(([key, count]) => ({ key, label: categoryLabel(key), value: count }))
     .sort((a, b) => b.value - a.value);
-  const top = categories[0];
-  const categorySummary = top
-    ? `Most common: ${top.label} (${plural(top.value, "ticket")}). Unclassified tickets are not counted.`
-    : "No classified tickets in this window.";
+  const categorySummary = summarizeCategories(categories);
 
   return (
     <section aria-labelledby="charts-heading" className="space-y-3">
@@ -169,7 +166,7 @@ export function StatsCharts({ stats }: { stats: Stats }) {
           chart={(labelledBy) =>
             categories.length === 0 ? (
               <p className="py-8 text-center text-body text-fg-secondary">
-                No classified tickets in this window.
+                No tickets in this window.
               </p>
             ) : (
               <HorizontalBars rows={categories} format={formatNumber} labelledBy={labelledBy} />
@@ -195,4 +192,19 @@ export function StatsCharts({ stats }: { stats: Stats }) {
       </div>
     </section>
   );
+}
+
+/**
+ * The category chart's summary, which is also its accessible description (DESIGN 19.2): the
+ * most common category, and how many tickets have no category yet, exactly as the bars show.
+ */
+export function summarizeCategories(rows: Array<{ key: string; label: string; value: number }>) {
+  const unclassified = rows.find((row) => row.key === "unclassified")?.value ?? 0;
+  const top = rows.filter((row) => row.key !== "unclassified").sort((a, b) => b.value - a.value)[0];
+  if (!top && unclassified === 0) return "No tickets in this window.";
+  const parts = [
+    top ? `Most common: ${top.label} (${plural(top.value, "ticket")}).` : "No classified tickets.",
+  ];
+  if (unclassified > 0) parts.push(`${plural(unclassified, "ticket")} not classified.`);
+  return parts.join(" ");
 }

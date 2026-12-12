@@ -237,6 +237,51 @@ function MeasureTable({
   );
 }
 
+/** Delivery (DESIGN 21.6 item 5): a sentence alone when nothing was due to be emailed. */
+function DeliveryPanel({ delivery }: { delivery: WeeklyMetrics["delivery"] }) {
+  if (delivery.to_send === 0) {
+    return (
+      <Panel title="Delivery">
+        <p className="text-body text-fg-secondary">No replies were emailed this week.</p>
+      </Panel>
+    );
+  }
+  return (
+    <Panel
+      title="Delivery"
+      description={`${plural(delivery.to_send, "reply", "replies")} to email this week. Sent ${
+        rate(delivery.sent_rate) ?? "no data"
+      }, failed ${rate(delivery.failed_rate, true) ?? "no data"}.`}
+    >
+      <DataTable
+        caption="Replies by delivery state"
+        rows={REPLY_STATUSES.map((status) => ({
+          status,
+          count: delivery.by_reply_status[status] ?? 0,
+        }))}
+        rowKey={(row) => row.status}
+        columns={[
+          {
+            key: "status",
+            header: "Status",
+            cell: (row) => (
+              <Badge tone={REPLY_STATUS[row.status].tone} icon={REPLY_STATUS[row.status].icon}>
+                {REPLY_STATUS[row.status].label}
+              </Badge>
+            ),
+          },
+          {
+            key: "count",
+            header: "Tickets",
+            align: "right",
+            cell: (row) => formatNumber(row.count),
+          },
+        ]}
+      />
+    </Panel>
+  );
+}
+
 function ReportBody({ metrics: m }: { metrics: WeeklyMetrics }) {
   const a = m.approvals;
   const sources = Object.entries(m.volume.by_source).filter(([, count]) => count > 0);
@@ -298,45 +343,14 @@ function ReportBody({ metrics: m }: { metrics: WeeklyMetrics }) {
             ]}
           />
         </Panel>
-        <Panel
-          title="Delivery"
-          description={`${plural(m.delivery.to_send, "reply", "replies")} to email this week. Sent ${
-            rate(m.delivery.sent_rate) ?? "no data"
-          }, failed ${rate(m.delivery.failed_rate, true) ?? "no data"}.`}
-        >
-          <DataTable
-            caption="Replies by delivery state"
-            rows={REPLY_STATUSES.map((status) => ({
-              status,
-              count: m.delivery.by_reply_status[status] ?? 0,
-            }))}
-            rowKey={(row) => row.status}
-            columns={[
-              {
-                key: "status",
-                header: "Status",
-                cell: (row) => (
-                  <Badge tone={REPLY_STATUS[row.status].tone} icon={REPLY_STATUS[row.status].icon}>
-                    {REPLY_STATUS[row.status].label}
-                  </Badge>
-                ),
-              },
-              {
-                key: "count",
-                header: "Tickets",
-                align: "right",
-                cell: (row) => formatNumber(row.count),
-              },
-            ]}
-          />
-        </Panel>
+        <DeliveryPanel delivery={m.delivery} />
       </div>
 
       <section aria-labelledby="ai-heading" className="space-y-3">
         <h2 id="ai-heading" className="text-heading">
           AI cost and reliability
         </h2>
-        <KpiStrip title="AI cost and reliability" items={aiKpis(m)} />
+        <KpiStrip title="AI cost and reliability" items={aiKpis(m)} standalone={false} />
         <Panel
           title="Models"
           headingLevel={3}

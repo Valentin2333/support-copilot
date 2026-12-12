@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
 import { signedHeaders } from "../../lib/webhook-signing";
@@ -81,6 +82,36 @@ export async function getTicket(id: string): Promise<Record<string, unknown>> {
   });
   if (!response.ok) throw new Error(`GET /tickets/${id} → ${response.status}`);
   return response.json();
+}
+
+/** The live counts behind the Inbox badge (`GET /tickets/summary`). */
+export async function getSummary(): Promise<{ by_status: Record<string, number> }> {
+  const response = await fetch(`${apiUrl()}/tickets/summary`, {
+    headers: { Authorization: `Bearer ${env("DASHBOARD_API_TOKEN")}` },
+  });
+  if (!response.ok) throw new Error(`GET /tickets/summary → ${response.status}`);
+  return response.json();
+}
+
+/**
+ * Test setup only: one SQL statement against the local database container, for states the
+ * API cannot produce on demand (a stuck ticket, a draft that promises money).
+ */
+export function runSql(statement: string) {
+  const container = process.env.E2E_DB_CONTAINER ?? "support-copilot-db-1";
+  execFileSync("docker", [
+    "exec",
+    container,
+    "psql",
+    "-U",
+    "copilot",
+    "-d",
+    "copilot",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-c",
+    statement,
+  ]);
 }
 
 /** Waits until the agent has finished with the ticket. */

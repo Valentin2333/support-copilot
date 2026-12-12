@@ -295,7 +295,11 @@ export function LineChart({
   );
 }
 
-/** Horizontal bars, sorted descending, labelled directly (the label carries the meaning). */
+/**
+ * Horizontal bars, sorted descending, labelled directly (the label carries the meaning).
+ * Every row is a subgrid of one list grid, so all bars start at the same x whatever the
+ * width of each row's number (DESIGN 19.2).
+ */
 export function HorizontalBars({
   rows,
   format,
@@ -309,9 +313,9 @@ export function HorizontalBars({
   const max = Math.max(1, ...sorted.map((row) => row.value));
   return (
     <div role="img" aria-labelledby={labelledBy}>
-      <ul className="space-y-2" aria-hidden="true">
+      <ul className="grid grid-cols-hbar gap-x-3 gap-y-2 text-small" aria-hidden="true">
         {sorted.map((row) => (
-          <li key={row.key} className="grid grid-cols-hbar items-center gap-3 text-small">
+          <li key={row.key} className="col-span-full grid grid-cols-subgrid items-center">
             <span className="text-fg-secondary">{row.label}</span>
             <span className="h-4 border-viz-axis border-l">
               <span

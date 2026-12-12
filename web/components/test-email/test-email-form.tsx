@@ -54,18 +54,28 @@ export function TestEmailForm() {
   const dirty = !submitted.current && Object.values(values).some((value) => value.trim() !== "");
   useLeaveGuard(dirty, (proceed) => setLeaving(() => proceed));
 
-  function update(field: TestEmailField, value: string) {
-    setValues((current) => ({ ...current, [field]: value }));
-    if (errors[field]) setErrors((current) => ({ ...current, [field]: undefined }));
+  // Validation timing (DESIGN 15.3, D-37): nothing is checked on blur before the first submit,
+  // so no error line can appear and push the submit button away from the pointer. Every
+  // submit checks every field. After the first submit, a field re-checks on blur and its
+  // error clears as soon as the input is valid.
+  const attempted = useRef(false);
+
+  function fieldError(field: TestEmailField, next: TestEmailValues): string | undefined {
+    const result = validateTestEmail(next);
+    return result.ok ? undefined : result.errors[field];
   }
 
-  function checkFormatOnBlur() {
-    if (!values.from_email.trim()) return;
-    const result = validateTestEmail({ ...EMPTY_VALUES, text: "x", from_email: values.from_email });
-    setErrors((current) => ({
-      ...current,
-      from_email: result.ok ? undefined : result.errors.from_email,
-    }));
+  function update(field: TestEmailField, value: string) {
+    const next = { ...values, [field]: value };
+    setValues(next);
+    if (errors[field] && !fieldError(field, next)) {
+      setErrors((current) => ({ ...current, [field]: undefined }));
+    }
+  }
+
+  function recheck(field: TestEmailField) {
+    if (!attempted.current) return;
+    setErrors((current) => ({ ...current, [field]: fieldError(field, values) }));
   }
 
   function showErrors(next: FieldErrors) {
@@ -95,6 +105,7 @@ export function TestEmailForm() {
     event.preventDefault();
     if (pending) return;
     setNotice(null);
+    attempted.current = true;
     const checked = validateTestEmail(values);
     if (!checked.ok) {
       showErrors(checked.errors);
@@ -166,20 +177,22 @@ export function TestEmailForm() {
           </div>
         ) : null}
 
-        {summary.length > 0 ? (
+        {summary.some((field) => errors[field]) ? (
           <div ref={summaryRef} tabIndex={-1} data-testid="error-summary">
             <Notice tone="danger" title="There is a problem" headingLevel={3}>
               <ul className="list-disc space-y-1 pl-5">
-                {summary.map((field) => (
-                  <li key={field}>
-                    <a
-                      href={`#${fieldId(field)}`}
-                      className="text-danger-fg underline underline-offset-2"
-                    >
-                      {LABELS[field]}: {errors[field]}
-                    </a>
-                  </li>
-                ))}
+                {summary
+                  .filter((field) => errors[field])
+                  .map((field) => (
+                    <li key={field}>
+                      <a
+                        href={`#${fieldId(field)}`}
+                        className="text-danger-fg underline underline-offset-2"
+                      >
+                        {LABELS[field]}: {errors[field]}
+                      </a>
+                    </li>
+                  ))}
               </ul>
             </Notice>
           </div>
@@ -202,7 +215,7 @@ export function TestEmailForm() {
               maxLength={LIMITS.email}
               value={values.from_email}
               onChange={(event) => update("from_email", event.target.value)}
-              onBlur={checkFormatOnBlur}
+              onBlur={() => recheck("from_email")}
               aria-invalid={errors.from_email ? true : undefined}
               aria-describedby={describedBy}
             />
@@ -217,6 +230,7 @@ export function TestEmailForm() {
               maxLength={LIMITS.name}
               value={values.from_name}
               onChange={(event) => update("from_name", event.target.value)}
+              onBlur={() => recheck("from_name")}
               aria-invalid={errors.from_name ? true : undefined}
               aria-describedby={describedBy}
             />
@@ -231,6 +245,7 @@ export function TestEmailForm() {
               maxLength={LIMITS.subject}
               value={values.subject}
               onChange={(event) => update("subject", event.target.value)}
+              onBlur={() => recheck("subject")}
               aria-invalid={errors.subject ? true : undefined}
               aria-describedby={describedBy}
             />
@@ -250,6 +265,7 @@ export function TestEmailForm() {
               maxLength={LIMITS.text}
               value={values.text}
               onChange={(event) => update("text", event.target.value)}
+              onBlur={() => recheck("text")}
               aria-invalid={errors.text ? true : undefined}
               aria-describedby={describedBy}
             />

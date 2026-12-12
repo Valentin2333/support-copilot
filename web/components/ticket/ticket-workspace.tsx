@@ -22,7 +22,10 @@ import { Notice } from "@/components/ui/notice";
 import { SkeletonBlock, SkeletonRegion } from "@/components/ui/skeleton";
 import { type ActionFailure, decisionErrorCopy, reprocessErrorCopy } from "@/lib/action-result";
 import { toPercent } from "@/lib/confidence";
+import { formatDuration, withFullStop } from "@/lib/format";
 import { isMoneyRelated, isSecurityFlagged, isTestSource, TICKET_STATUS } from "@/lib/labels";
+import { isTakingLong } from "@/lib/processing";
+import { replyPresentation } from "@/lib/reply-heading";
 import type { OrderSnapshot, Ticket } from "@/lib/schemas";
 import { useMedia, WIDE } from "@/lib/use-media";
 import { useNow } from "@/lib/use-now";
@@ -115,17 +118,32 @@ export function TicketWorkspace({
     }
   }, [ticket.status, ticket.id, announce, queue]);
 
+  const createdMs = Date.parse(ticket.created_at);
+  const stuck = working && isTakingLong(createdMs, now);
+
   useEffect(() => {
     if (!working) return;
     const started = Date.now();
     let timer: number;
+    const delay = () => {
+      if (isTakingLong(createdMs, Date.now())) return 30_000;
+      return Date.now() - started < 60_000 ? 2_000 : 10_000;
+    };
     const tick = () => {
       router.refresh();
-      timer = window.setTimeout(tick, Date.now() - started < 60_000 ? 2_000 : 10_000);
+      timer = window.setTimeout(tick, delay());
     };
-    timer = window.setTimeout(tick, 2_000);
+    timer = window.setTimeout(tick, delay());
     return () => window.clearTimeout(timer);
-  }, [working, router]);
+  }, [working, router, createdMs]);
+
+  // "Taking longer than usual" is announced once per ticket (DESIGN 20.1, D-34).
+  const announcedStuck = useRef<string | null>(null);
+  useEffect(() => {
+    if (!stuck || announcedStuck.current === ticket.id) return;
+    announcedStuck.current = ticket.id;
+    announce("Taking longer than usual: the agent has not finished this ticket.");
+  }, [stuck, ticket.id, announce]);
 
   // --- unsaved edits: tab close and in-app links (DESIGN 15.3) ----------------------------
   useEffect(() => {
@@ -368,7 +386,13 @@ export function TicketWorkspace({
       />
     ) : null;
 
-  const processingNotice = working ? (
+  const processingNotice = stuck ? (
+    <Notice tone="attention" title="Taking longer than usual" headingLevel={null}>
+      The agent has not finished after {formatDuration((now - createdMs) / 1000)}. It may not be
+      running. An operator can process waiting tickets with{" "}
+      <code className="font-mono text-small">process_pending</code>.
+    </Notice>
+  ) : working ? (
     <Notice tone="info" headingLevel={null} icon="CircleNotch">
       The agent is working on this ticket: classifying it, looking up the order and drafting a reply
       with cited policies. This usually takes a few seconds.
@@ -430,9 +454,7 @@ export function TicketWorkspace({
     <ReplyView
       to={ticket.customer_email}
       subject={ticket.subject}
-      draft={ticket.draft_reply}
-      finalReply={ticket.final_reply}
-      decided={!awaiting && !working}
+      presentation={replyPresentation(ticket)}
     />
   );
 
@@ -636,7 +658,7 @@ function FailedNotice({
       }
     >
       <p className="plain-text">
-        {ticket.error ? `${ticket.error}.` : "The agent stopped before it finished."}
+        {ticket.error ? withFullStop(ticket.error) : "The agent stopped before it finished."}
       </p>
       {canReprocess ? (
         <p>Reprocessing runs the agent again on this email, with the API&rsquo;s model.</p>

@@ -9,6 +9,7 @@ import {
   humanize,
   SHIPMENT_STATUS_LABEL,
 } from "@/lib/labels";
+import { multiplyAmount } from "@/lib/money";
 import type { OrderLookup, OrderSnapshot } from "@/lib/schemas";
 import { Section } from "./section";
 
@@ -71,18 +72,18 @@ export function OrderSection({
         <thead className="sr-only">
           <tr>
             <th scope="col">Item</th>
-            <th scope="col">Price</th>
+            <th scope="col">Line total</th>
           </tr>
         </thead>
         <tbody>
           {order.line_items.map((item, index) => (
             <tr key={item.id ?? index} className="border-line border-t">
-              <td className="py-2 pr-3 text-fg">
+              <td className="py-2 pr-3 align-top text-fg">
                 <span className="tabular">{item.quantity}</span> × {item.title}
                 {item.variant_title ? `, ${item.variant_title}` : ""}
               </td>
-              <td className="tabular py-2 text-right text-fg">
-                {formatMoney(item.price, order.currency)}
+              <td className="py-2 text-right align-top" data-testid="line-total">
+                <LineTotal price={item.price} quantity={item.quantity} currency={order.currency} />
               </td>
             </tr>
           ))}
@@ -91,7 +92,7 @@ export function OrderSection({
 
       {order.fulfillments.length > 0 ? (
         <div className="space-y-3">
-          <h3 className="font-semibold text-small text-fg-secondary">Shipments</h3>
+          <h3 className="font-semibold text-body text-fg">Shipments</h3>
           {order.fulfillments.map((shipment, index) => (
             <dl key={shipment.id ?? index} className="space-y-1 text-body">
               <Fact label="Carrier">{shipment.tracking_company ?? "Not known"}</Fact>
@@ -147,7 +148,7 @@ export function OrderSection({
 
       {order.refunds.length > 0 ? (
         <div className="space-y-1">
-          <h3 className="font-semibold text-small text-fg-secondary">Refunds already made</h3>
+          <h3 className="font-semibold text-body text-fg">Refunds already made</h3>
           <ul className="space-y-1 text-body">
             {order.refunds.map((refund, index) => (
               <li key={refund.id ?? index} className="tabular">
@@ -162,7 +163,7 @@ export function OrderSection({
 
       {order.discount_codes.length > 0 ? (
         <div className="space-y-1">
-          <h3 className="font-semibold text-small text-fg-secondary">Discount codes</h3>
+          <h3 className="font-semibold text-body text-fg">Discount codes</h3>
           <ul className="space-y-1 text-body">
             {order.discount_codes.map((code) => (
               <li key={code.code}>
@@ -208,4 +209,32 @@ function emptyMessage(
     default:
       return "No order referenced in this email.";
   }
+}
+
+/**
+ * A line's money (DESIGN 21.3 item 4, D-33): the line total, and under it the unit price when
+ * more than one was bought, so a price next to a quantity is never ambiguous.
+ */
+function LineTotal({
+  price,
+  quantity,
+  currency,
+}: {
+  price: string;
+  quantity: number;
+  currency: string;
+}) {
+  const total = multiplyAmount(price, quantity);
+  const each = (
+    <span className="tabular text-small text-fg-secondary">
+      {formatMoney(price, currency)} each
+    </span>
+  );
+  if (total === null) return each;
+  return (
+    <>
+      <span className="tabular block text-fg">{formatMoney(total, currency)}</span>
+      {quantity > 1 ? <span className="block">{each}</span> : null}
+    </>
+  );
 }

@@ -12,7 +12,9 @@ import { QueuePane } from "./queue-pane";
 /**
  * Queue + detail split (DESIGN 12.2). Below 1280 px the queue fills /inbox and the detail
  * fills /tickets/[id] (the queue stays mounted, hidden, for j/k and prev/next). At 1280 px
- * and up both sit side by side, each its own scroll container.
+ * and up both sit side by side, each its own scroll container. The frame clips at 1280 px
+ * and up and each scroll container is positioned, so visually hidden (absolutely positioned)
+ * text inside them can never make the page itself scroll (DESIGN 12.2).
  */
 export function QueueFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -21,7 +23,7 @@ export function QueueFrame({ children }: { children: ReactNode }) {
   const hideQueue = onTicket && collapsed;
 
   return (
-    <div className="xl:flex xl:h-app">
+    <div className="xl:relative xl:flex xl:h-app xl:overflow-hidden">
       <SkipLink href="#ticket">Skip to ticket</SkipLink>
       <div
         className={cn(
@@ -34,7 +36,7 @@ export function QueueFrame({ children }: { children: ReactNode }) {
       </div>
       {hideQueue ? (
         <div className="hidden shrink-0 border-line border-r bg-surface p-1 xl:block">
-          <Tooltip content="Show queue ([)" side="bottom">
+          <Tooltip content="Show queue" shortcut="[" side="bottom">
             <button
               type="button"
               aria-label="Show queue"
@@ -53,7 +55,7 @@ export function QueueFrame({ children }: { children: ReactNode }) {
         tabIndex={-1}
         data-detail-scroll
         className={cn(
-          "min-w-0 bg-surface outline-none xl:h-app xl:flex-1 xl:overflow-y-auto",
+          "relative min-w-0 bg-surface outline-none xl:h-app xl:flex-1 xl:overflow-y-auto",
           onTicket ? "block" : "hidden xl:block",
         )}
       >

@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { expect, type Page, test } from "@playwright/test";
 import {
   createN8nTicket,
@@ -8,6 +7,7 @@ import {
   getTicket,
   OPERATOR,
   openTicket,
+  runSql,
   waitUntilProcessed,
 } from "./support";
 
@@ -32,20 +32,9 @@ async function expectDecided(page: Page, label: RegExp) {
  * container; nothing else is changed.
  */
 function markDraftPromisesMoney(id: string) {
-  const container = process.env.E2E_DB_CONTAINER ?? "support-copilot-db-1";
-  execFileSync("docker", [
-    "exec",
-    container,
-    "psql",
-    "-U",
-    "copilot",
-    "-d",
-    "copilot",
-    "-v",
-    "ON_ERROR_STOP=1",
-    "-c",
+  runSql(
     `UPDATE tickets SET approval_reasons = approval_reasons || '["draft_promises_money"]'::jsonb WHERE id = '${id}' AND status = 'awaiting_approval'`,
-  ]);
+  );
 }
 
 test.describe("decisions", () => {
@@ -62,6 +51,7 @@ test.describe("decisions", () => {
     await page.keyboard.press("Enter");
     await expectDecided(page, /Approved/);
     await expect(page.getByTestId("toast").first()).toContainText("Approved");
+    await expect(page.getByTestId("reply-helper")).toHaveText("Approved as drafted.");
     expect((await getTicket(id)).status).toBe("approved");
   });
 
@@ -139,6 +129,12 @@ test.describe("decisions", () => {
     );
     await page.getByRole("button", { name: "Send edited reply" }).click();
     await expectDecided(page, /Approved with edits/);
+    // DESIGN 16.5 (D-32): "(edited)" names the person who edited it.
+    await expect(page.getByRole("heading", { name: "Final reply (edited)" })).toBeVisible();
+    await expect(page.getByTestId("reply-helper")).toHaveText(
+      `Edited by ${OPERATOR} before sending.`,
+    );
+    await expect(page.getByRole("button", { name: "Show original AI draft" })).toBeVisible();
     // The final reply comes first; the original AI draft stays available below it.
     await expect(page.getByTestId("reply-text").first()).toContainText(
       "We couldn't find order #9999",
@@ -173,6 +169,10 @@ test.describe("decisions", () => {
     await expect(page.getByTestId("toast").first()).toContainText(
       "Draft rejected. No reply will be sent.",
     );
+    // A rejected draft is never called "Final reply" (D-32).
+    await expect(page.getByRole("heading", { name: "Rejected draft" })).toBeVisible();
+    await expect(page.getByTestId("reply-helper")).toHaveText("Not sent.");
+    await expect(page.getByRole("heading", { name: /Final reply/ })).toHaveCount(0);
     const decided = await getTicket(id);
     expect(decided.status).toBe("rejected");
     expect(decided.decision_note).toBe("Answered by phone.");
@@ -188,7 +188,17 @@ test.describe("decisions", () => {
     await expect(page.getByTestId("delivery")).toContainText("Queued");
 
     await failDelivery(id, "SMTP 550: mailbox unavailable");
-    await page.reload();
+
+    // The inbox says replies failed and links to the All view, where rows are marked (D-38).
+    await page.goto("/inbox");
+    const failedNotice = page.getByTestId("delivery-notice");
+    await expect(failedNotice).toContainText(
+      /could not be sent\. (Its ticket is|Their tickets are) marked “Send failed” in the queue\./,
+    );
+    await failedNotice.getByRole("link", { name: "Show all tickets" }).click();
+    await expect(page).toHaveURL(/view=all/);
+
+    await page.goto(`/tickets/${id}`);
     // Wait for hydration: a click on the server-rendered button before then does nothing.
     await page.waitForLoadState("networkidle");
     const delivery = page.getByTestId("delivery");

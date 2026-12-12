@@ -24,7 +24,9 @@ test.describe("sign-in", () => {
     await page.getByLabel("Team password").fill(password());
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(
-      page.getByText("That name is used by the system. Enter your own name."),
+      page.getByText(
+        "This name is reserved for the system, so decisions under it could be mistaken for automatic ones. Use your own name.",
+      ),
     ).toBeVisible();
 
     await page.getByLabel("Your name").fill(OPERATOR);

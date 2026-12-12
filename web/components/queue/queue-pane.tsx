@@ -1,6 +1,12 @@
 "use client";
 
-import { Keyboard, MagnifyingGlass, SidebarSimple } from "@phosphor-icons/react/ssr";
+import {
+  ArrowClockwise,
+  CaretRight,
+  Keyboard,
+  MagnifyingGlass,
+  SidebarSimple,
+} from "@phosphor-icons/react/ssr";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -85,7 +91,7 @@ export function QueuePane({ onTicketRoute }: { onTicketRoute: boolean }) {
     <section
       aria-label="Ticket queue"
       data-queue-scroll
-      className="flex min-h-0 flex-col bg-surface xl:h-app xl:overflow-y-auto"
+      className="relative flex min-h-0 flex-col bg-surface xl:h-app xl:overflow-y-auto"
     >
       <div className="space-y-3 border-line border-b bg-surface px-4 pt-4 pb-3 md:px-6 xl:sticky xl:top-0 xl:z-(--z-sticky) xl:px-4">
         <div className="flex items-center justify-between gap-2">
@@ -95,7 +101,7 @@ export function QueuePane({ onTicketRoute }: { onTicketRoute: boolean }) {
             <PageTitle className="text-page xl:text-heading">Inbox</PageTitle>
           )}
           <div className="hidden items-center gap-1 xl:flex">
-            <Tooltip content="Keyboard shortcuts (?)">
+            <Tooltip content="Keyboard shortcuts" shortcut="?">
               <button
                 type="button"
                 aria-label="Keyboard shortcuts"
@@ -107,7 +113,7 @@ export function QueuePane({ onTicketRoute }: { onTicketRoute: boolean }) {
               </button>
             </Tooltip>
             {onTicketRoute ? (
-              <Tooltip content="Hide queue ([)">
+              <Tooltip content="Hide queue" shortcut="[">
                 <button
                   type="button"
                   aria-label="Hide queue"
@@ -132,7 +138,7 @@ export function QueuePane({ onTicketRoute }: { onTicketRoute: boolean }) {
 
       <div className="flex-1">
         <Orientation />
-        <DeliveryNotice />
+        <DeliveryNotice pathname={pathname} filters={filters} />
         {queue.newCount > 0 ? (
           <div className="border-line border-b px-4 py-2">
             <Button size="sm" onClick={queue.showNew} className="w-full">
@@ -224,9 +230,10 @@ function FilterControls({
   }, [text, onChange]);
 
   // Rendered twice (inside "Filters" below 768 px, inline above), so each copy has its own id.
+  // The wrapper sizes the field; the select fills it, so its value is always readable.
   const categorySelect = (id: string) => (
-    <div className="min-w-0 md:w-1/3">
-      <label htmlFor={id} className="mb-1.5 block font-medium text-body md:sr-only">
+    <>
+      <label htmlFor={id} className="mb-1.5 block font-medium text-body">
         Category
       </label>
       <Select
@@ -243,40 +250,47 @@ function FilterControls({
           </option>
         ))}
       </Select>
-    </div>
+    </>
   );
 
+  // 768 to 1279 px: search and category side by side across the full-width queue. At 1280 px
+  // and up the queue is a narrow column, so they stack and each keeps its full label and value.
   return (
-    <div className="flex flex-col gap-2 md:flex-row md:items-end">
-      <div className="relative min-w-0 flex-1">
-        <label htmlFor="queue-search" className="sr-only">
+    <div className="flex flex-col gap-2 md:flex-row md:items-end md:gap-3 xl:flex-col xl:items-stretch xl:gap-2">
+      <div className="min-w-0 flex-1">
+        <label
+          htmlFor="queue-search"
+          className="sr-only md:not-sr-only md:mb-1.5 md:block md:font-medium md:text-body"
+        >
           Search subject or email
         </label>
-        <MagnifyingGlass
-          size={16}
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-icon"
-        />
-        <TextInput
-          ref={searchRef}
-          id="queue-search"
-          type="search"
-          inputMode="search"
-          autoComplete="off"
-          placeholder="Search subject or email"
-          maxLength={MAX_QUERY_CHARS}
-          aria-keyshortcuts="/"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") onChange({ ...filters, q: text.trim() });
-            if (event.key === "Escape" && text) {
-              event.preventDefault();
-              setText("");
-            }
-          }}
-          className="pl-9"
-        />
+        <div className="relative">
+          <MagnifyingGlass
+            size={16}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-icon"
+          />
+          <TextInput
+            ref={searchRef}
+            id="queue-search"
+            type="search"
+            inputMode="search"
+            autoComplete="off"
+            placeholder="Search subject or email"
+            maxLength={MAX_QUERY_CHARS}
+            aria-keyshortcuts="/"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") onChange({ ...filters, q: text.trim() });
+              if (event.key === "Escape" && text) {
+                event.preventDefault();
+                setText("");
+              }
+            }}
+            className="pl-10"
+          />
+        </div>
       </div>
       <details className="group md:hidden">
         <summary className="inline-flex h-control items-center rounded-md px-1 text-body text-fg-accent pointer-coarse:min-h-touch">
@@ -284,7 +298,12 @@ function FilterControls({
         </summary>
         <div className="pt-2">{categorySelect("queue-category-compact")}</div>
       </details>
-      <div className="hidden md:block">{categorySelect("queue-category")}</div>
+      <div
+        data-testid="queue-category-field"
+        className="hidden min-w-0 md:block md:basis-1/3 md:shrink-0 xl:basis-auto"
+      >
+        {categorySelect("queue-category")}
+      </div>
     </div>
   );
 }
@@ -312,58 +331,116 @@ function ActiveFilterSummary({ filters, onClear }: { filters: QueueFilters; onCl
   );
 }
 
+const ORIENTATION_STEPS = (
+  <ol className="list-decimal space-y-0.5 pl-5">
+    <li>A customer email arrives and becomes a ticket.</li>
+    <li>The AI classifies it, looks up the order and drafts a reply that cites store policies.</li>
+    <li>Anything involving money, complaints or doubt waits here for your approval.</li>
+  </ol>
+);
+
+/**
+ * First-visit orientation (DESIGN 21.2, D-38). At 768 px and up it is a full notice; below
+ * that it starts collapsed to its heading as a disclosure button, so the first ticket stays
+ * above the fold on a phone.
+ */
 function Orientation() {
   const [visible, setVisible] = useState(false);
+  const [open, setOpen] = useState(false);
   useEffect(() => setVisible(window.localStorage.getItem(ORIENTATION_KEY) !== "true"), []);
   if (!visible) return null;
+
+  const dismiss = (
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={() => {
+        window.localStorage.setItem(ORIENTATION_KEY, "true");
+        setVisible(false);
+      }}
+    >
+      Dismiss
+    </Button>
+  );
+  const testEmailLink = (
+    <Link href="/test-email" className={linkClasses}>
+      Send a test email
+    </Link>
+  );
+
   return (
-    <div className="border-line border-b p-4">
-      <Notice
-        tone="neutral"
-        title="How Support Copilot works"
-        headingLevel={null}
-        action={
-          <>
-            <Link href="/test-email" className={linkClasses}>
-              Send a test email
-            </Link>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                window.localStorage.setItem(ORIENTATION_KEY, "true");
-                setVisible(false);
-              }}
-            >
-              Dismiss
-            </Button>
-          </>
-        }
-      >
-        <ol className="list-decimal space-y-0.5 pl-5">
-          <li>A customer email arrives and becomes a ticket.</li>
-          <li>
-            The AI classifies it, looks up the order and drafts a reply that cites store policies.
-          </li>
-          <li>Anything involving money, complaints or doubt waits here for your approval.</li>
-        </ol>
-      </Notice>
+    <div data-testid="orientation" className="border-line border-b px-4 py-2 md:py-4">
+      <div className="md:hidden">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls="orientation-compact"
+            onClick={() => setOpen((value) => !value)}
+            className="color-motion -mx-1 inline-flex min-h-6 items-center gap-1.5 rounded-sm px-1 text-left font-semibold text-body hover:bg-surface-hover pointer-coarse:min-h-touch"
+          >
+            <CaretRight
+              size={16}
+              aria-hidden="true"
+              className={cn("caret-motion shrink-0 text-icon", open && "rotate-90")}
+            />
+            How Support Copilot works
+          </button>
+          {dismiss}
+        </div>
+        <div id="orientation-compact" hidden={!open} className="pt-2 pb-2">
+          <Notice tone="neutral" headingLevel={null} action={testEmailLink}>
+            {ORIENTATION_STEPS}
+          </Notice>
+        </div>
+      </div>
+      <div className="hidden md:block">
+        <Notice
+          tone="neutral"
+          title="How Support Copilot works"
+          headingLevel={null}
+          action={
+            <>
+              {testEmailLink}
+              {dismiss}
+            </>
+          }
+        >
+          {ORIENTATION_STEPS}
+        </Notice>
+      </div>
     </div>
   );
 }
 
-function DeliveryNotice() {
+/** Failed or stuck replies (DESIGN 12.1, D-38): one line, linking to the All view. */
+function DeliveryNotice({ pathname, filters }: { pathname: string; filters: QueueFilters }) {
   const { summary } = useQueue();
   if (!summary) return null;
   const count = summary.replies_failed + summary.replies_stuck;
   if (count === 0) return null;
+  const showAll: QueueFilters = { view: "all", category: null, q: "" };
+  const alreadyShowingAll = filters.view === "all" && !filters.category && !filters.q;
   return (
-    <div className="border-line border-b p-4">
+    <div data-testid="delivery-notice" className="border-line border-b px-4 py-2 md:py-4">
       <Notice tone="danger" headingLevel={null} icon="WarningCircle">
         {count === 1
           ? "1 reply could not be sent."
           : `${formatNumber(count)} replies could not be sent.`}{" "}
-        Open a ticket to retry.
+        {count === 1 ? "Its ticket is" : "Their tickets are"} marked “Send failed” in the queue.
+        {alreadyShowingAll ? null : (
+          <>
+            {" "}
+            <Link
+              href={`${pathname}${filtersToQuery(showAll)}`}
+              replace
+              scroll={false}
+              className={linkClasses}
+            >
+              Show all tickets
+            </Link>
+          </>
+        )}
       </Notice>
     </div>
   );
@@ -416,7 +493,11 @@ function QueueBody({
           headingLevel={null}
           alert
           action={
-            <Button size="sm" onClick={queue.reload}>
+            <Button
+              size="sm"
+              onClick={queue.reload}
+              icon={<ArrowClockwise size={16} aria-hidden="true" />}
+            >
               Try again
             </Button>
           }
@@ -475,7 +556,7 @@ function QueueBody({
           </p>
         )}
       </div>
-      <p className="hidden px-4 pb-4 text-caption text-fg-tertiary xl:block">
+      <p className="hidden px-4 pb-4 text-caption text-fg-tertiary keys:block">
         <Kbd>j</Kbd> <Kbd>k</Kbd> move through the queue
       </p>
     </>

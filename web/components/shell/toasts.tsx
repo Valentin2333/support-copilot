@@ -57,14 +57,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={show}>
       {children}
-      <ol
-        aria-label="Notifications"
-        className="pointer-events-none toast-stack fixed inset-x-4 z-(--z-toast) flex flex-col items-center gap-2 md:inset-x-auto md:right-6 md:bottom-6 md:items-end"
-      >
-        {toasts.map((toast) => (
-          <ToastItem key={toast.id} toast={toast} onDismiss={() => dismiss(toast.id)} />
-        ))}
-      </ol>
+      {/* A named region, so the stack sits inside the landmark structure (axe "region"). */}
+      <section aria-label="Notifications">
+        <ol className="pointer-events-none toast-stack fixed inset-x-4 z-(--z-toast) flex flex-col items-center gap-2 md:inset-x-auto md:right-6 md:bottom-6 md:items-end">
+          {toasts.map((toast) => (
+            <ToastItem key={toast.id} toast={toast} onDismiss={() => dismiss(toast.id)} />
+          ))}
+        </ol>
+      </section>
     </ToastContext.Provider>
   );
 }

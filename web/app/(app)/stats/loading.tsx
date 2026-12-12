@@ -3,15 +3,17 @@ import { SkeletonBlock, SkeletonRegion } from "@/components/ui/skeleton";
 
 function StripSkeleton({ cells }: { cells: number }) {
   return (
-    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line md:grid-cols-3 xl:grid-cols-4">
-      {Array.from({ length: cells }, (_, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
-        <div key={index} className="space-y-2 bg-surface px-4 py-3">
-          <SkeletonBlock className="h-4 w-1/2" />
-          <SkeletonBlock className="h-8 w-1/3" />
-          <SkeletonBlock className="h-4 w-2/3" />
-        </div>
-      ))}
+    <div className="overflow-hidden rounded-lg border border-line bg-surface">
+      <div className="-mt-px -ml-px grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
+        {Array.from({ length: cells }, (_, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
+          <div key={index} className="space-y-2 border-line border-t border-l px-4 py-3">
+            <SkeletonBlock className="h-4 w-1/2" />
+            <SkeletonBlock className="h-8 w-1/3" />
+            <SkeletonBlock className="h-4 w-2/3" />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
