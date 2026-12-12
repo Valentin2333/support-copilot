@@ -105,16 +105,24 @@ expect_gate "windows line endings are handled" deny "$frontend" $'web/app/page.t
 
 # --- Hook ------------------------------------------------------------------
 # Fake gh: answers `pr view` and the PR files API from env vars, records its
-# arguments, and fails loudly if anything tries to merge. FAKE_PR_COUNT overrides
-# the changed-file count `pr view` reports, to simulate a truncated file list.
+# arguments, and fails loudly if anything tries to merge.
+#   FAKE_PR_FILES  one line per file as the hook's --jq prints it: path, then a tab
+#                  and the old path for a rename
+#   FAKE_PR_COUNT  overrides the changed-file count, to simulate a partial list
+#   FAKE_PR_URL    overrides the PR URL (default github.com/owner/name/pull/N)
+#   FAKE_CRLF=1    ends every output line with CRLF, as gh can on Windows
 cat >"$FAKE_BIN/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$FAKE_GH_LOG"
+out() { if [[ "${FAKE_CRLF:-}" == 1 ]]; then sed 's/$/\r/'; else cat; fi; }
+number="${FAKE_PR_NUMBER:-12}"
 case "$1 $2" in
   "pr view") [[ "${FAKE_GH_FAIL:-}" == 1 ]] && { echo "no pull requests found" >&2; exit 1; }
-             echo "${FAKE_PR_NUMBER:-12} $FAKE_PR_HEAD ${FAKE_PR_COUNT:-$(grep -c . <<<"$FAKE_PR_FILES")}" ;;
+             [[ "$*" == *changedFiles,url* ]] || { echo "unexpected pr view fields: $*" >&2; exit 1; }
+             count="${FAKE_PR_COUNT-$(grep -c . <<<"$FAKE_PR_FILES")}"
+             echo "$number $FAKE_PR_HEAD $count ${FAKE_PR_URL:-https://github.com/owner/name/pull/$number}" | out ;;
   "api --paginate") [[ "${FAKE_FILES_FAIL:-}" == 1 ]] && { echo "HTTP 500" >&2; exit 1; }
-                    printf '%s\n' "$FAKE_PR_FILES" ;;
+                    if [[ -n "$FAKE_PR_FILES" ]]; then printf '%s\n' "$FAKE_PR_FILES" | out; fi ;;
   "pr merge") echo "FAKE GH: MERGE MUST NEVER RUN FROM THE HOOK" >&2; exit 99 ;;
   *) exit 1 ;;
 esac
@@ -128,14 +136,15 @@ run_hook() {
     PATH="$FAKE_BIN:$PATH" CLAUDE_PROJECT_DIR="$REPO" bash "$HOOK"
 }
 
+# expect_hook NAME pass|deny COMMAND [TEXT THE DENY REASON MUST CONTAIN]
 expect_hook() {
-  local name="$1" want="$2" command="$3" out decision
+  local name="$1" want="$2" command="$3" reason="${4:-}" out decision
   : >"$FAKE_GH_LOG"
   out="$(run_hook "$command")"
   decision="$(jq -r '.hookSpecificOutput.permissionDecision // empty' <<<"$out" 2>/dev/null)"
   if [[ "$want" == pass && -z "$out" ]]; then
     pass "$name"
-  elif [[ "$want" == deny && "$decision" == deny && "$out" == *"$REVIEW_FIRST"* ]]; then
+  elif [[ "$want" == deny && "$decision" == deny && "$out" == *"$REVIEW_FIRST"* && "$out" == *"$reason"* ]]; then
     pass "$name"
   else
     fail "$name" "output: ${out:-<none>}"
@@ -165,32 +174,53 @@ FAKE_PR_HEAD="$base" FAKE_PR_FILES="api/app/main.py" \
 FAKE_PR_HEAD="$base" FAKE_PR_FILES="web/.gitkeep" \
   expect_hook "scaffold-only merge passes through" pass "gh pr merge 1 --squash"
 
+FAKE_PR_HEAD="$base" FAKE_PR_FILES="" \
+  expect_hook "a PR with no changed files passes through" pass "gh pr merge 3 --squash"
+
 FAKE_GH_FAIL=1 FAKE_PR_HEAD="$base" FAKE_PR_FILES="" \
-  expect_hook "merge is denied when the PR cannot be inspected" deny "gh pr merge 404"
+  expect_hook "merge is denied when the PR cannot be inspected" deny "gh pr merge 404" "could not inspect"
 
 FAKE_PR_HEAD="$frontend" FAKE_PR_FILES="web/app/page.tsx" \
   expect_hook "--repo value is not mistaken for the PR" deny "gh pr merge --repo owner/name 12 --squash"
 grep -q -- '^pr view 12 --repo owner/name' "$FAKE_GH_LOG" && pass "--repo is forwarded to gh" ||
   fail "--repo is forwarded to gh" "$(cat "$FAKE_GH_LOG")"
-grep -q -- '^api --paginate repos/owner/name/pulls/12/files' "$FAKE_GH_LOG" && pass "--repo is used for the files API" ||
-  fail "--repo is used for the files API" "$(cat "$FAKE_GH_LOG")"
 
-FAKE_PR_NUMBER=7 FAKE_PR_HEAD="$base" FAKE_PR_FILES="api/app/main.py" \
+# The files listed must belong to the PR inspected: the repository comes from its URL.
+FAKE_PR_NUMBER=7 FAKE_PR_URL="https://github.com/acme/shop/pull/7" FAKE_PR_HEAD="$base" FAKE_PR_FILES="api/app/main.py" \
   expect_hook "files are listed through the paginated API" pass "gh pr merge 7 --squash"
-grep -q -- '^api --paginate repos/{owner}/{repo}/pulls/7/files' "$FAKE_GH_LOG" && pass "files API uses the current repository" ||
-  fail "files API uses the current repository" "$(cat "$FAKE_GH_LOG")"
+grep -qF -- 'api --paginate repos/acme/shop/pulls/7/files?per_page=100 --hostname github.com' "$FAKE_GH_LOG" &&
+  pass "files API uses the repository and host of the inspected PR" ||
+  fail "files API uses the repository and host of the inspected PR" "$(cat "$FAKE_GH_LOG")"
+FAKE_PR_URL="https://github.com/acme/shop/pull/99" FAKE_PR_HEAD="$base" FAKE_PR_FILES="api/app/main.py" \
+  expect_hook "a URL for another PR number is denied" deny "gh pr merge 12 --squash" "could not read the repository"
+FAKE_PR_URL="null" FAKE_PR_HEAD="$base" FAKE_PR_FILES="api/app/main.py" \
+  expect_hook "a missing PR URL is denied" deny "gh pr merge 12 --squash" "could not read the repository"
 
 # More than 300 files: `gh pr diff` refuses these, the files API does not.
 many_files="$(for i in $(seq 1 450); do echo "api/app/file_$i.py"; done)"
 FAKE_PR_HEAD="$base" FAKE_PR_FILES="$many_files" \
   expect_hook "a backend PR with 450 files passes through" pass "gh pr merge 7 --squash"
 FAKE_PR_HEAD="$frontend" FAKE_PR_FILES="$many_files"$'\n'"web/app/page.tsx" \
-  expect_hook "a frontend PR with 451 files is still judged" deny "gh pr merge 12 --squash"
+  expect_hook "a frontend PR with 451 files is still judged" deny "gh pr merge 12 --squash" "is missing"
 
 FAKE_PR_COUNT=3001 FAKE_PR_HEAD="$base" FAKE_PR_FILES="api/app/main.py" \
-  expect_hook "a truncated file list is denied" deny "gh pr merge 7 --squash"
+  expect_hook "fewer files listed than changed is denied" deny "gh pr merge 7 --squash" "listed 1 of the 3001"
+FAKE_PR_COUNT=1 FAKE_PR_HEAD="$base" FAKE_PR_FILES=$'api/app/main.py\napi/app/other.py' \
+  expect_hook "more files listed than changed is denied" deny "gh pr merge 7 --squash" "listed 2 of the 1"
+FAKE_PR_COUNT=null FAKE_PR_HEAD="$base" FAKE_PR_FILES="api/app/main.py" \
+  expect_hook "an unknown changed-file count is denied" deny "gh pr merge 7 --squash" "listed 1 of the null"
 FAKE_FILES_FAIL=1 FAKE_PR_HEAD="$base" FAKE_PR_FILES="api/app/main.py" \
-  expect_hook "merge is denied when the files cannot be listed" deny "gh pr merge 7 --squash"
+  expect_hook "merge is denied when the files cannot be listed" deny "gh pr merge 7 --squash" "could not list the files"
+
+# A file renamed out of web/ still changes web/.
+FAKE_PR_HEAD="$base" FAKE_PR_FILES=$'api/x.tsx\tweb/app/page.tsx' \
+  expect_hook "a rename out of web/ is judged by its old path" deny "gh pr merge 7 --squash" "is missing"
+
+# gh on Windows can end lines with CRLF.
+FAKE_CRLF=1 FAKE_PR_HEAD="$base" FAKE_PR_FILES=$'api/app/main.py\napi/app/other.py' \
+  expect_hook "CRLF output from gh is handled" pass "gh pr merge 7 --squash"
+FAKE_CRLF=1 FAKE_PR_HEAD="$frontend" FAKE_PR_FILES="web/app/page.tsx" \
+  expect_hook "CRLF output still finds frontend changes" deny "gh pr merge 12 --squash" "is missing"
 
 # Command forms that must not slip past the hook.
 for form in \

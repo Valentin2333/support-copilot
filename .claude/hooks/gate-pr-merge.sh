@@ -80,19 +80,27 @@ selector_args=()
 errors="$(mktemp)"
 trap 'rm -f "$errors"' EXIT
 
-pr_info="$(gh pr view "${selector_args[@]}" "${repo_args[@]}" --json number,headRefOid,changedFiles --jq '"\(.number) \(.headRefOid) \(.changedFiles)"' 2>"$errors")" ||
+pr_info="$(gh pr view "${selector_args[@]}" "${repo_args[@]}" --json number,headRefOid,changedFiles,url --jq '"\(.number) \(.headRefOid) \(.changedFiles) \(.url)"' 2>"$errors")" ||
   deny "$REVIEW_FIRST The design merge gate could not inspect the pull request (${selector:-current branch}): $(tr '\n' ' ' <"$errors")"
-read -r pr_number head_sha changed_count <<<"${pr_info//$'\r'/}"
+read -r pr_number head_sha changed_count pr_url <<<"${pr_info//$'\r'/}"
+
+# List the files of exactly the PR inspected above: host and repository come from its URL.
+[[ "$pr_url" =~ ^https://([^/]+)/([^/]+/[^/]+)/pull/([0-9]+)$ && "${BASH_REMATCH[3]}" == "$pr_number" ]] ||
+  deny "$REVIEW_FIRST The design merge gate could not read the repository of PR #$pr_number from '$pr_url'."
+pr_host="${BASH_REMATCH[1]}"
+pr_repo="${BASH_REMATCH[2]}"
 
 # The files API pages through up to 3000 files; `gh pr diff` refuses PRs with more than 300.
-repo_path='{owner}/{repo}'
-[[ -n "$repo" ]] && repo_path="$repo"
-changed_files="$(gh api --paginate "repos/$repo_path/pulls/$pr_number/files" --jq '.[].filename' 2>"$errors")" ||
+# One line per changed file: its path, then a tab and its old path if it was renamed.
+file_entries="$(gh api --paginate "repos/$pr_repo/pulls/$pr_number/files?per_page=100" --hostname "$pr_host" \
+  --jq '.[] | "\(.filename)\t\(.previous_filename // "")"' 2>"$errors")" ||
   deny "$REVIEW_FIRST The design merge gate could not list the files changed in PR #$pr_number: $(tr '\n' ' ' <"$errors")"
-changed_files="${changed_files//$'\r'/}"
-listed_count="$(grep -c . <<<"$changed_files")"
+file_entries="${file_entries//$'\r'/}"
+listed_count="$(grep -c . <<<"$file_entries")"
 [[ "$listed_count" == "$changed_count" ]] ||
   deny "$REVIEW_FIRST The design merge gate listed $listed_count of the $changed_count files changed in PR #$pr_number and cannot judge a partial list."
+# A file renamed out of web/ still changes web/, so both paths are judged.
+changed_files="$(tr '\t' '\n' <<<"$file_entries" | grep .)"
 
 if ! git cat-file -e "$head_sha^{commit}" 2>/dev/null; then
   git fetch --quiet origin "refs/pull/$pr_number/head" 2>/dev/null ||
