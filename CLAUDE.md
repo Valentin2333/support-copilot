@@ -47,7 +47,7 @@ Backend (run in `api/`):
 - Ingest the seed policies for retrieval: `uv run python -m app.rag.ingest` (idempotent: only new or changed chunks are embedded; the Docker entrypoint runs it after migrations)
 - Demo tickets: `uv run python -m app.tickets.seed_demo` (creates and processes 10 demo tickets; idempotent; needs migrations and ingest first; refuses to use a real model unless given `--allow-real-llm`)
 - Process webhook tickets left unprocessed: `uv run python -m app.tickets.process_pending` (`--include-failed` also retries failed ones; refuses a real model unless given `--allow-real-llm`)
-- Weekly report: `uv run python -m app.analytics.weekly_report` (`--week YYYY-MM-DD` picks that week, default the last complete one; `--out PATH` also writes the markdown; the API also regenerates it nightly at `REPORT_HOUR_UTC`)
+- Weekly report: `uv run python -m app.analytics.weekly_report` (`--week YYYY-MM-DD` picks that week, default the last week that has ended; `--out PATH` also writes the markdown; the API also regenerates it nightly at `REPORT_HOUR_UTC`)
 - Run the API locally: `uv run uvicorn app.main:app --reload --loop asyncio:SelectorEventLoop` (the selector loop is required on Windows)
 
 From the repository root:

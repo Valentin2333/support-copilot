@@ -3,7 +3,7 @@
     uv run python -m app.analytics.weekly_report [--week YYYY-MM-DD] [--out PATH]
 
 `--week` is any day of the week to report (it is moved back to its Monday, UTC); the
-default is the last complete week. A week that has not started is refused. Running it
+default is the last week that has ended. A week that has not started is refused. Running it
 again replaces that week's report; a week more than REPORT_GRACE_DAYS past its end is
 stored as complete (closed). `--out` also writes the markdown to a file. Needs the
 database with migrations applied.
@@ -30,7 +30,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--week",
         type=date.fromisoformat,
-        help="a day of the week to report, YYYY-MM-DD (default: the last complete week)",
+        help="a day of the week to report, YYYY-MM-DD (default: the last week that has ended)",
     )
     parser.add_argument("--out", type=Path, help="also write the markdown to this file")
     return parser.parse_args(argv)
