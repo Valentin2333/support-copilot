@@ -1,0 +1,152 @@
+{
+  "id": "96addd88-18dc-4357-8835-3a9cb3d9caec",
+  "message_id": "<test-cd595266-5ea3-40a6-8f63-d9d46e80d839@tests.example>",
+  "customer_email": "emma.janssens@example.com",
+  "customer_name": "Test Customer",
+  "subject": "Where is my order #1042?",
+  "source": "eval",
+  "received_at": "2026-12-12T01:20:56.357811Z",
+  "status": "auto_approved",
+  "category": "order_status",
+  "confidence": 0.97,
+  "order_number": "1042",
+  "approval_required": false,
+  "approval_reasons": [],
+  "decision_action": "auto",
+  "reply_status": "none",
+  "created_at": "2026-12-12T01:20:56.387526Z",
+  "updated_at": "2026-12-12T01:20:56.706119Z",
+  "llm_cost_usd": null,
+  "body": "Hi, when will order #1042 arrive? Any tracking?",
+  "intent": "Asks for the delivery status and tracking of order #1042.",
+  "order_snapshot": {
+    "id": 5600001042,
+    "name": "#1042",
+    "note": null,
+    "tags": [],
+    "email": "emma.janssens@example.com",
+    "refunds": [],
+    "currency": "EUR",
+    "customer": {
+      "id": 7300100,
+      "email": "emma.janssens@example.com",
+      "last_name": "Janssens",
+      "first_name": "Emma"
+    },
+    "total_tax": "34.19",
+    "created_at": "2026-12-08T08:41:27+01:00",
+    "line_items": [
+      {
+        "id": 104201,
+        "sku": "WT-FJD",
+        "price": "149.00",
+        "title": "Lambswool Throw, Fjord",
+        "quantity": 1,
+        "variant_title": null,
+        "fulfillment_status": "fulfilled"
+      },
+      {
+        "id": 104202,
+        "sku": "SW-MUG-MOS",
+        "price": "24.00",
+        "title": "Stoneware Mug, Moss Glaze",
+        "quantity": 2,
+        "variant_title": null,
+        "fulfillment_status": "fulfilled"
+      }
+    ],
+    "updated_at": "2026-12-08T08:41:27+01:00",
+    "total_price": "197.00",
+    "cancelled_at": null,
+    "fulfillments": [
+      {
+        "id": 10421,
+        "status": "success",
+        "created_at": "2026-12-08T15:30:00+01:00",
+        "delivered_at": null,
+        "tracking_url": "https://tracking.example.com/bpost/323201042048510",
+        "line_item_ids": [104201, 104202],
+        "shipment_status": "in_transit",
+        "tracking_number": "323201042048510",
+        "tracking_company": "bpost",
+        "estimated_delivery_at": "2026-12-12",
+        "last_tracking_event_at": "2026-12-10T19:05:00+01:00"
+      }
+    ],
+    "order_number": 1042,
+    "cancel_reason": null,
+    "discount_codes": [],
+    "shipping_lines": [{ "price": "0.00", "title": "Standard" }],
+    "subtotal_price": "197.00",
+    "total_discounts": "0.00",
+    "financial_status": "paid",
+    "shipping_address": {
+      "zip": "9000",
+      "city": "Gent",
+      "country": "Belgium",
+      "address1": "Lindenlaan 42",
+      "last_name": "Janssens",
+      "first_name": "Emma",
+      "country_code": "BE"
+    },
+    "fulfillment_status": "fulfilled",
+    "total_shipping_price": "0.00"
+  },
+  "citations": [
+    {
+      "chunk_id": "shipping-and-delivery#tracking-your-order",
+      "doc_slug": "shipping-and-delivery",
+      "doc_title": "Shipping and delivery",
+      "heading": "Shipping and delivery > Tracking your order",
+      "content": "You get an email with a tracking link as soon as your order leaves the warehouse. Tracking can take up to 24 hours to show the first scan. You can also see the status of your order under Orders in your account.",
+      "content_hash": "68d810be8b7ce03b315a3f409cae67ef3770a2ce28a1cd36d9d31602b0315f7a",
+      "score": 0.3692,
+      "is_current": true
+    }
+  ],
+  "tool_calls": [
+    {
+      "tool": "lookup_order",
+      "input": { "order_number": "1042" },
+      "result": "#1042 (paid, fulfilled)"
+    },
+    {
+      "tool": "search_policies",
+      "input": {
+        "k": 4,
+        "query": "Asks for the delivery status and tracking of order #1042. Where is my order #1042?. Hi, when will order #1042 arrive? Any tracking?"
+      },
+      "result": "4 chunk(s): shipping-and-delivery#tracking-your-order, account-and-privacy#overview, order-changes-and-cancellations#overview, order-changes-and-cancellations#changing-the-delivery-address"
+    }
+  ],
+  "decision_summary": "Shared the current status of order #1042.",
+  "draft_reply": "Hi Test,\n\nThanks for getting in touch. Your order #1042 is on its way with bpost and is expected by 12 December 2026. You can follow it here: https://tracking.example.com/bpost/323201042048510 (tracking number 323201042048510).\n\nWarm regards,\nThe Quillmoss Supply Co. support team",
+  "final_reply": "Hi Emma,\n\nThanks for getting in touch. Your order #1042 is on its way with bpost and is expected by 12 December 2026. You can follow it here: https://tracking.example.com/bpost/323201042048510 (tracking number 323201042048510).\n\nWarm regards,\nThe Quillmoss Supply Co. support team",
+  "decided_by": "policy_gate",
+  "decided_at": "2026-12-12T01:20:56.702988Z",
+  "decision_note": null,
+  "error": null,
+  "reprocessed_by": null,
+  "reprocessed_at": null,
+  "reply_claimed_at": null,
+  "reply_sent_at": null,
+  "reply_error": null,
+  "reply_retried_by": null,
+  "reply_retried_at": null,
+  "llm_usage": {
+    "calls": 0,
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0,
+    "tokens_estimated": false,
+    "cost_usd": 0.0,
+    "calls_without_cost": 0,
+    "total_latency_ms": 0,
+    "errors": 0,
+    "timeouts": 0,
+    "fallback_used": false,
+    "is_mock": false,
+    "models": []
+  },
+  "order_lookup": "found"
+}

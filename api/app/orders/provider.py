@@ -49,6 +49,10 @@ class SeedOrdersProvider:
         self._by_number = {str(order.order_number): order for order in seed.orders}
         self._orders = sorted(seed.orders, key=lambda order: order.created_at, reverse=True)
 
+    def all_orders(self) -> list[Order]:
+        """Every seed order, newest first (for the demo seed, not part of the interface)."""
+        return list(self._orders)
+
     async def get_order(self, order_number: str) -> Order | None:
         number = normalize_order_number(order_number)
         return self._by_number.get(number) if number else None

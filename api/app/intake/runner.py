@@ -37,6 +37,11 @@ class IntakeRunner:
         self._scheduled: set[UUID] = set()  # queued or running, so never scheduled twice
         self._closed = False
 
+    @property
+    def is_closing(self) -> bool:
+        """True once shutdown has begun: nothing new is scheduled any more."""
+        return self._closed
+
     def schedule(self, ticket_id: UUID) -> bool:
         """Process the ticket in the background. False if it is already scheduled or
         the runner is shutting down (the ticket stays 'received' for the next start)."""

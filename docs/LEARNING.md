@@ -331,3 +331,40 @@ A: Three common ways. Censoring: if the report is cut off before slow tickets ar
 
 **Q: Your baseline classifier matches the LLM's accuracy. Why not replace the LLM with it?**
 A: Accuracy hides where the mistakes are. On ordinary emails the baseline is as good as the mock rules, but on adversarial ones it is much worse and in the dangerous direction: it labels most disguised money requests as order-status questions, with high confidence. It is still useful as a free, offline signal: logging disagreements with the LLM catches model drift, and it can rank a queue during an outage. But no classifier decides approval here: the policy gate is deterministic and holds any ticket with money, complaint or injection signals regardless of the category. And the comparison in mock mode is against keyword rules; the real-model column needs a paid run, which I have not done without approval.
+
+## Milestone 8: The dashboard
+
+### What was built
+
+- **A Next.js dashboard in `web/`** with an inbox and queue, a ticket workspace (the email, the order, the cited policy chunks, the drafted reply and its edit history), the approval flow with money confirmations, a stats page, weekly reports and a test-email form. It uses realistic seeded data and shows no chain-of-thought.
+- **A backend-for-frontend (BFF).** The browser never calls the API. The Next server signs in the operator with a password and a signed session cookie, then calls the FastAPI API with a bearer token (`DASHBOARD_API_TOKEN`) and an `X-Copilot-Actor` header taken from the session, so every decision is recorded under a name.
+- **API additions** for the dashboard: queue summary and config endpoints, multi-status and oldest-first queues, reprocessing a failed ticket, and a separate test-form webhook with its own secret and hourly and daily spend caps.
+- **A design system before any screen.** `docs/DESIGN.md` (decisions D-1 to D-48) was written first; every screen uses its tokens. An independent design reviewer audited the running app in a browser at 375, 768, 1280 and 1440 px over three rounds, with before and after screenshots, and approved a named commit.
+- **CI**: a new Web job runs Biome, the type check, the unit tests and the production build.
+
+### The key concepts, in plain words
+
+- **BFF: keep every secret on the server.** If the browser called the API, it would need a token, and anything the browser has, a user can copy. With a BFF the browser only holds an HttpOnly session cookie; the token and the signing secrets live in server-only modules that a client component cannot import. The API still checks everything itself; the dashboard is one more client, not a trusted one.
+- **Three layers for money, none of them the model.** The dashboard asks the operator to confirm a refund or a promise of money; the Server Action re-reads the ticket on the server and refuses an approval without those confirmations, whatever the browser claims; and the API's deterministic gate decides whether a person's decision is required at all. The UI is for usability, the server checks are for safety.
+- **Validate the result, not the input.** The "where to go after sign-in" check refused `//evil.com` but accepted `/.//evil.com`, which the URL parser normalises into `//evil.com`, another site. Checks have to run on the value you are about to use, after every transformation.
+- **Never trust a header the client can set.** The sign-in rate limit keyed on `X-Forwarded-For`, but Next only sets that header when the client did not send one. Anyone could pick a fresh bucket per request. A client address is only trustworthy when a proxy you run writes it, so it is used only when `TRUSTED_PROXY_HOPS` says such a proxy exists.
+- **Design as a process, not taste.** A written system (tokens, components, copy rules, numbered decisions) plus an independent reviewer with screenshots and an accessibility scanner turns "looks fine" into findings with a severity and a fix. Links told apart only by colour, a notice that pushed the queue below the fold, and an order number wrapping onto its own line were all found that way.
+
+### Read these, in this order
+
+1. `web/lib/server/api.ts` and `web/lib/server/session.ts`: how the server talks to the API and how the session is signed and checked.
+2. `web/app/(app)/(queue)/tickets/[id]/actions.ts`: the decision Server Action and its server-side money checks.
+3. `web/lib/display-name.ts` (`safeNextPath`) and `web/lib/client-address.ts`: two small functions that each had a real security bug.
+4. `docs/DESIGN.md`, sections 27 and 28: the decision log, which shows why the interface looks the way it does.
+
+### What broke and how it was fixed
+
+The first design review asked for changes (2 major, 16 minor) and the second found a new major: links in text were marked only by colour (WCAG 1.4.1). All were fixed and each decision was recorded before the code changed. The code review found an open redirect after sign-in (a tab character after the first slash, stripped by the browser's URL parser), a spoofable client address that let anyone bypass the per-address sign-in limit and lock everyone out, demo copy that promised a daily reset and "no emails" that did not exist yet, and untested refusal paths in the Server Actions. The first redirect fix still let dot segments collapse into `//host`; a re-review caught it, and the check now runs on the normalised path and was fuzzed with about 3.4 million inputs.
+
+### Interview practice
+
+**Q: Why does your dashboard not call the API from the browser?**
+A: Because anything the browser has, the user has. A backend-for-frontend keeps the API token and signing secrets on the Next server; the browser only gets an HttpOnly, SameSite session cookie. That also gives one place for per-operator rate limits, for recording who made each decision, and for validating API responses before they reach the page. The cost is an extra hop and a second set of checks, which I accept: the API still authenticates and enforces its own rules, so a bug in the dashboard cannot approve a refund on its own.
+
+**Q: How would you rate-limit a login form, and what goes wrong?**
+A: Count failed attempts per client and overall, in a sliding window, and check and record atomically so parallel guesses cannot all slip through. The hard part is identifying the client: `X-Forwarded-For` is set by whoever sends the request unless a proxy you control overwrites it, so trust it only for a configured number of proxy hops. Without that, per-client limits collapse into a global one, which caps guessing but lets an attacker lock everyone out for a minute at a time; existing sessions keep working, and I documented that trade-off rather than check passwords while locked, which would allow unlimited guessing.

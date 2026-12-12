@@ -1,6 +1,7 @@
 # Local stack. Copy .env.example to .env first (optional: defaults work without it).
 #   docker compose up -d --build
-# n8n needs WEBHOOK_SECRET and OUTBOX_SECRET (see n8n/README.md). A later milestone adds web.
+# n8n needs WEBHOOK_SECRET and OUTBOX_SECRET (see n8n/README.md). The dashboard (web) needs
+# DASHBOARD_API_TOKEN, TEST_FORM_SECRET, DASHBOARD_PASSWORD and SESSION_SECRET (web/README.md).
 
 name: support-copilot
 
@@ -36,6 +37,9 @@ services:
       # n8n, so the two services always get the same values from the same place.
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
       OUTBOX_SECRET: ${OUTBOX_SECRET:-}
+      # Shared with the web service in the same way.
+      DASHBOARD_API_TOKEN: ${DASHBOARD_API_TOKEN:-}
+      TEST_FORM_SECRET: ${TEST_FORM_SECRET:-}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:
@@ -81,6 +85,25 @@ services:
       # The exported workflows and the signing credentials (no secrets in them), read-only,
       # for `n8n import:credentials` and `n8n import:workflow` (n8n/README.md).
       - ./n8n:/opt/copilot-n8n:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build: ./web
+    # No env_file on purpose: the dashboard gets only the variables below, never the LLM
+    # key, the database password, WEBHOOK_SECRET or OUTBOX_SECRET (those are n8n's).
+    environment:
+      DASHBOARD_API_URL: http://api:8000
+      DASHBOARD_API_TOKEN: ${DASHBOARD_API_TOKEN:-}
+      TEST_FORM_SECRET: ${TEST_FORM_SECRET:-}
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      DEMO_MODE: ${DEMO_MODE:-false}
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:
       api:
         condition: service_healthy

@@ -45,7 +45,7 @@ Backend (run in `api/`):
 - Tests: `uv run pytest` (integration tests need the database; they skip locally when it is unreachable and fail in CI)
 - Migrations: `uv run python -m app.migrate` (also creates or upgrades LangGraph's checkpoint tables)
 - Ingest the seed policies for retrieval: `uv run python -m app.rag.ingest` (idempotent: only new or changed chunks are embedded; the Docker entrypoint runs it after migrations)
-- Demo tickets: `uv run python -m app.tickets.seed_demo` (creates and processes 10 demo tickets; idempotent; needs migrations and ingest first; refuses to use a real model unless given `--allow-real-llm`)
+- Demo tickets: `uv run python -m app.tickets.seed_demo` (creates and processes 10 demo tickets, plus N varied extra ones with `--extra N` for UI review; idempotent; needs migrations and ingest first; refuses to use a real model unless given `--allow-real-llm`)
 - Process webhook tickets left unprocessed: `uv run python -m app.tickets.process_pending` (`--include-failed` also retries failed ones; refuses a real model unless given `--allow-real-llm`)
 - Weekly report: `uv run python -m app.analytics.weekly_report` (`--week YYYY-MM-DD` picks that week, default the last week that has ended; `--out PATH` also writes the markdown; the API also regenerates it nightly at `REPORT_HOUR_UTC`)
 - Run the API locally: `uv run uvicorn app.main:app --reload --loop asyncio:SelectorEventLoop` (the selector loop is required on Windows)
@@ -82,7 +82,7 @@ Eval suite (from the repository root; runs in the API's environment; needs the d
 - A PR description covers what and why, how to test, sample output or screenshots, and known limits.
 - Before merging: CI is green, the reviewer agent has passed the diff, and the full test suite passes locally. Frontend PRs also need design approval (below).
 - Merge with `gh pr merge --squash --delete-branch` and a Conventional Commits message (`feat(rag): ...`) with a 3–8 line body.
-- Never bypass failing checks or merge gates. The GitHub ruleset "Protect main" enforces this: changes reach `main` only through a squash-merged PR, with the checks `API`, `Evals`, `Gate self-tests` and `Design review evidence` passing (each must come from GitHub Actions). The ruleset has no bypass list.
+- Never bypass failing checks or merge gates. The GitHub ruleset "Protect main" enforces this: changes reach `main` only through a squash-merged PR, with the checks `API`, `Evals`, `Web`, `Gate self-tests` and `Design review evidence` passing (each must come from GitHub Actions). The ruleset has no bypass list.
 - The local merge hook inspects every Bash command for merge commands. Don't put merge command text inside other commands (for example a PR body); use `--body-file` instead.
 - After each merge, append the learning summary to `docs/LEARNING.md` (in the PR, before merging) and wait for the owner to say "continue" before starting the next milestone.
 

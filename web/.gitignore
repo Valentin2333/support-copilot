@@ -1,0 +1,3 @@
+# The repository root .gitignore covers node_modules, .next, test-results and the reports.
+# Signed-in browser state written by the Playwright setup project.
+tests/e2e/.auth/

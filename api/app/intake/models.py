@@ -30,10 +30,9 @@ from app.tickets.models import (
     MAX_NAME_CHARS,
     MAX_SUBJECT_CHARS,
     NewTicket,
+    TicketSource,
     TicketStatus,
 )
-
-IntakeSource = Literal["n8n", "test_form"]
 
 # Characters that are legal in some quoted email addresses but would let one address
 # field name several recipients (or a display name) once it reaches a mail header, plus
@@ -57,8 +56,8 @@ MessageId = Annotated[
 ]
 
 
-class EmailWebhook(BaseModel):
-    """A customer email, as n8n (or the dashboard's test form) sends it."""
+class IncomingEmail(BaseModel):
+    """A customer email: the fields both intake endpoints accept."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -70,7 +69,6 @@ class EmailWebhook(BaseModel):
     received_at: datetime | None = Field(
         default=None, description="ISO 8601 with a timezone; defaults to now."
     )
-    source: IntakeSource
 
     @field_validator("message_id")
     @classmethod
@@ -100,16 +98,28 @@ class EmailWebhook(BaseModel):
             raise ValueError("received_at needs a timezone")
         return value
 
-    def to_new_ticket(self) -> NewTicket:
+    def to_new_ticket(self, source: TicketSource) -> NewTicket:
         return NewTicket(
             message_id=self.message_id,
             customer_email=self.from_email,
             customer_name=self.from_name or None,
             subject=self.subject,
             body=self.text,
-            source=self.source,
+            source=source,
             received_at=self.received_at or datetime.now(UTC),
         )
+
+
+class EmailWebhook(IncomingEmail):
+    """A customer email as n8n sends it to `POST /webhooks/email`. `source` must be
+    "n8n": the test form has its own endpoint and secret."""
+
+    source: Literal["n8n"]
+
+
+class FormEmail(IncomingEmail):
+    """An email from the dashboard's test form (`POST /webhooks/test-form`). There is no
+    source field: the endpoint sets 'test_form' itself."""
 
 
 class IntakeResult(BaseModel):

@@ -12,6 +12,7 @@ from app.main import create_app
 from app.rag import routes
 from app.rag.search import MAX_K, MAX_QUERY_CHARS, PolicyHit, search_policies
 from app.rag.vectors import is_zero_vector, to_pgvector
+from tests.dashboard import TEST_DASHBOARD_SECRET, dashboard_client
 
 # A port nothing listens on, so connections are refused immediately.
 UNREACHABLE_DATABASE_URL = "postgresql://nobody:nothing@127.0.0.1:1/nowhere"
@@ -19,8 +20,12 @@ UNREACHABLE_DATABASE_URL = "postgresql://nobody:nothing@127.0.0.1:1/nowhere"
 
 @pytest.fixture
 def client() -> TestClient:
-    settings = Settings(database_url=UNREACHABLE_DATABASE_URL, llm_mock=True)
-    return TestClient(create_app(settings))
+    settings = Settings(
+        database_url=UNREACHABLE_DATABASE_URL,
+        llm_mock=True,
+        dashboard_api_token=TEST_DASHBOARD_SECRET,
+    )
+    return dashboard_client(create_app(settings))
 
 
 @pytest.mark.parametrize(

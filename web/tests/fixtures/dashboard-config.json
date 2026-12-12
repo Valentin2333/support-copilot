@@ -1,0 +1,6 @@
+{
+  "auto_approve_threshold": 0.85,
+  "llm_mock": true,
+  "test_form_max_per_hour": 500,
+  "test_form_max_per_day": 2000
+}
