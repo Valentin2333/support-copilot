@@ -111,7 +111,7 @@ Mock mode (`LLM_MOCK=true`, the default, and CI) uses a keyword classifier, temp
 
 ## Real-model runs
 
-Never in CI. You pay for them, so the runner refuses unless you pass `--allow-real-llm`.
+Never in CI. You pay for them, so the runner refuses unless you pass `--allow-real-llm`. The eval suite does not log its calls to `llm_calls`, so it is not counted against `LLM_DAILY_BUDGET_USD` and runs outside it on purpose (`unmetered()`, see [ADR 0009](../docs/adr/0009-public-demo-safeguards.md)); the `--limit` flag is the way to bound its cost.
 
 | Variable | Value |
 |---|---|
