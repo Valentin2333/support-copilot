@@ -11,9 +11,9 @@ import type { LLMBudget } from "./schemas";
 export const BUDGET_ERROR_TEXT = "daily LLM budget reached";
 
 /**
- * Whether a failed ticket failed because the daily budget was used up. The structured
- * `failure_reason` decides when the API sends it; without one (an older API, or null) the
- * documented substring of `error` is the fallback (DESIGN 20.3, G-16).
+ * Whether a failed ticket failed because the daily budget was used up: `failure_reason ===
+ * "llm_budget"` (DESIGN 20.3, D-51). Only when the field is absent (an older API) is the
+ * documented substring of `error` the fallback; null never falls back.
  */
 export function isBudgetFailure(ticket: {
   status: string;
@@ -21,7 +21,7 @@ export function isBudgetFailure(ticket: {
   failure_reason?: string | null;
 }): boolean {
   if (ticket.status !== "failed") return false;
-  if (typeof ticket.failure_reason === "string") return ticket.failure_reason === "llm_budget";
+  if (ticket.failure_reason !== undefined) return ticket.failure_reason === "llm_budget";
   return ticket.error?.includes(BUDGET_ERROR_TEXT) ?? false;
 }
 

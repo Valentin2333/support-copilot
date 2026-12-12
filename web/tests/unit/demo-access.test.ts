@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// D-50: one server warning per process, with the cause only, never the password.
+// D-50: a server warning once per process for each cause, with the cause only, never the
+// password.
 const PASSWORD = "demo-password-1234";
+
+vi.mock("server-only", () => ({}));
 
 async function freshModule() {
   vi.resetModules();
@@ -27,10 +30,22 @@ describe("withheld demo password warning", () => {
   it("config unreadable: warns once with that cause", async () => {
     const { signInDemoPassword } = await freshModule();
     expect(signInDemoPassword(true, null, PASSWORD, warn)).toBeNull();
-    expect(signInDemoPassword(true, { demo_mode: false }, PASSWORD, warn)).toBeNull();
+    expect(signInDemoPassword(true, null, PASSWORD, warn)).toBeNull();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]?.[0]).toContain("dashboard config unreadable");
     expect(warn.mock.calls[0]?.[0]).not.toContain(PASSWORD);
+  });
+
+  it("each distinct cause is logged once", async () => {
+    const { signInDemoPassword } = await freshModule();
+    signInDemoPassword(true, null, PASSWORD, warn);
+    signInDemoPassword(true, { demo_mode: false }, PASSWORD, warn);
+    signInDemoPassword(true, null, PASSWORD, warn);
+    signInDemoPassword(true, { demo_mode: false }, PASSWORD, warn);
+    expect(warn.mock.calls.map(([message]) => message)).toEqual([
+      "DEMO_MODE is true but the sign-in page shows no demo password: dashboard config unreadable.",
+      "DEMO_MODE is true but the sign-in page shows no demo password: API demo_mode is false.",
+    ]);
   });
 
   it("no warning when demo mode is confirmed or the web flag is off", async () => {

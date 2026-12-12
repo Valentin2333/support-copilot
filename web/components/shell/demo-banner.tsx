@@ -1,6 +1,8 @@
 "use client";
 
+import { Warning } from "@phosphor-icons/react/ssr";
 import { useEffect, useRef } from "react";
+import { cn } from "@/components/ui/cn";
 import type { BannerCopy } from "@/lib/demo-copy";
 
 /**
@@ -11,6 +13,7 @@ import type { BannerCopy } from "@/lib/demo-copy";
  */
 export function DemoBanner({ copy }: { copy: BannerCopy }) {
   const ref = useRef<HTMLElement>(null);
+  const warning = copy.tone === "attention";
 
   useEffect(() => {
     const banner = ref.current;
@@ -28,8 +31,17 @@ export function DemoBanner({ copy }: { copy: BannerCopy }) {
       ref={ref}
       aria-label="Demo"
       data-testid="demo-banner"
-      className="sticky top-0 z-(--z-topbar) flex min-h-8 items-center justify-center border-line border-b bg-neutral-bg px-4 py-1.5 text-center text-small text-fg-secondary"
+      data-tone={copy.tone}
+      className={cn(
+        "sticky top-0 z-(--z-topbar) flex min-h-8 items-center justify-center gap-2 border-b px-4 py-1.5 text-center text-small",
+        warning
+          ? "border-attention-line bg-attention-bg text-attention-fg"
+          : "border-line bg-neutral-bg text-fg-secondary",
+      )}
     >
+      {warning ? (
+        <Warning size={16} aria-hidden="true" className="shrink-0 text-attention-icon" />
+      ) : null}
       <p className="md:hidden">{copy.short}</p>
       <p className="hidden md:block">{copy.full}</p>
     </section>

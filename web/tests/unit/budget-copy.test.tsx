@@ -38,13 +38,16 @@ describe("which failures are budget failures (G-16)", () => {
     );
   });
 
-  it("without one (missing or null), the documented error text is the fallback", () => {
+  it("only when the field is missing (an older API) is the error text the fallback", () => {
     expect(isBudgetFailure({ status: "failed", error: BUDGET_ERROR })).toBe(true);
-    expect(isBudgetFailure({ status: "failed", error: BUDGET_ERROR, failure_reason: null })).toBe(
-      true,
-    );
     expect(isBudgetFailure(failed)).toBe(false);
     expect(isBudgetFailure({ status: "failed", error: null })).toBe(false);
+  });
+
+  it("a null failure_reason never falls back to the error text (D-51)", () => {
+    expect(isBudgetFailure({ status: "failed", error: BUDGET_ERROR, failure_reason: null })).toBe(
+      false,
+    );
   });
 
   it("only failed tickets", () => {
@@ -84,7 +87,12 @@ describe("budget reached (20.3)", () => {
 
 describe("the failed-ticket notice", () => {
   const base = ticketSchema.parse(failedFixture);
-  const budgetTicket = { ...base, source: "n8n" as const, error: BUDGET_ERROR };
+  const budgetTicket = {
+    ...base,
+    source: "n8n" as const,
+    error: BUDGET_ERROR,
+    failure_reason: "llm_budget",
+  };
   const render = (ticket: typeof base, b: LLMBudget | null) =>
     renderToStaticMarkup(
       <FailedNotice
@@ -116,6 +124,13 @@ describe("the failed-ticket notice", () => {
 
   it("an unknown budget state does not block Reprocess", () => {
     expect(render(budgetTicket, budget({ reached: null }))).not.toContain("Available after");
+  });
+
+  it("failure_reason null: the danger notice, even with the budget text in the error", () => {
+    const html = render({ ...budgetTicket, failure_reason: null }, reached);
+    expect(html).toContain("Processing failed");
+    expect(html).not.toContain("Daily AI budget reached");
+    expect(html).not.toContain("Available after");
   });
 
   it("other failures keep the danger notice with the error", () => {

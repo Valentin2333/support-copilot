@@ -17,6 +17,7 @@ test.describe("public demo (D-49)", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/inbox");
     const banner = page.getByTestId("demo-banner");
+    await expect(banner).toHaveAttribute("data-tone", "neutral");
     await expect(banner).toContainText(
       /Public demo with sample data\. Replies are never emailed, and all tickets reset every day at \d{2}:\d{2} UTC\. Anyone with the password shown on the sign-in page can make changes\./,
     );

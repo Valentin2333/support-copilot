@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Notice } from "@/components/ui/notice";
-
 import { safeNextPath } from "@/lib/display-name";
 import { readDashboardConfig } from "@/lib/server/data";
 import { signInDemoPassword } from "@/lib/server/demo-access";

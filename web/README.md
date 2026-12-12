@@ -65,7 +65,7 @@ Only failed sign-ins count toward the sign-in limit, so repeated full runs do no
 Three specs need a differently started stack and skip otherwise; run each on its own (`pnpm e2e tests/e2e/<spec>`), since the rest of the suite expects demo mode off and a mock model:
 
 - `public-demo.spec.ts`: `DEMO_MODE=true` for the API and the dashboard, and `E2E_DEMO=true`. It approves one n8n ticket, which the demo does not email.
-- `demo-mismatch.spec.ts`: `DEMO_MODE=true` for the dashboard only, and `E2E_DEMO_MISMATCH=true`. The sign-in page must show no password and the banner no safeguard.
+- `demo-mismatch.spec.ts`: `DEMO_MODE=true` for the dashboard only, and `E2E_DEMO_MISMATCH=true`. The sign-in page must show no password, and the banner the attention-tone "Demo mode is not confirmed" warning (D-51).
 - `budget.spec.ts`: an API with `LLM_MOCK=false`, `LLM_DAILY_BUDGET_USD=0` and a made-up `OPENROUTER_API_KEY`, and `E2E_BUDGET=true`. The budget refuses every real call, so nothing is spent; the spec only reads pages. Start that API only when no ticket is waiting to be processed (`received` or `processing`): its start-up recovery would run them and they would fail on the budget.
 
 ## Security notes

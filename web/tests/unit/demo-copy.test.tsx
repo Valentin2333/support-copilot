@@ -17,7 +17,7 @@ import {
 import { dashboardConfig } from "@/lib/schemas";
 import fixture from "../fixtures/dashboard-config.json";
 
-// D-49: demo copy follows what the API reports in GET /dashboard/config; D-48's copy when it
+// D-49: demo copy follows what the API reports in GET /dashboard/config; D-51's warning when it
 // does not confirm demo mode or cannot be read.
 const base = dashboardConfig.parse(fixture);
 const demoOn = { ...base, demo_mode: true, demo_reset_at: "2026-12-13T03:00:00Z" };
@@ -56,15 +56,29 @@ describe("demo banner copy (12.1, D-49)", () => {
     expect(copy.short).toBe("Public demo: replies are never emailed.");
   });
 
-  it("API not in demo mode, or config unreadable: D-48's copy, claiming no safeguard", () => {
+  it("API not in demo mode, or config unreadable: an attention warning that replies may be emailed (D-51)", () => {
     for (const config of [base, null]) {
       const copy = bannerCopy(demoFacts(config));
-      expect(copy.short).toBe("Public demo with sample data.");
+      expect(copy.tone).toBe("attention");
+      expect(copy.short).toBe("Demo not confirmed: replies may be emailed.");
       expect(copy.full).toBe(
-        "Public demo with sample data. Anyone with the demo password, shown on the sign-in page, can make changes.",
+        "Demo mode is not confirmed by the API, so approved replies to email tickets may be sent to customers.",
       );
-      expect(`${copy.short} ${copy.full}`).not.toMatch(/reset|emailed|no emails?/i);
+      expect(`${copy.short} ${copy.full}`).not.toMatch(/sample data|reset|password/i);
     }
+    expect(bannerCopy(demoFacts(demoOn)).tone).toBe("neutral");
+    expect(bannerCopy(demoFacts(demoNoReset)).tone).toBe("neutral");
+  });
+
+  it("the warning banner has the attention tone and a hidden Warning icon", () => {
+    const html = renderToStaticMarkup(<DemoBanner copy={bannerCopy(demoFacts(null))} />);
+    expect(html).toContain('data-tone="attention"');
+    expect(html).toContain("bg-attention-bg");
+    expect(html).toMatch(/<svg[^>]*aria-hidden="true"[^>]*class="[^"]*text-attention-icon/);
+    expect(html).toContain("Demo not confirmed: replies may be emailed.");
+    const neutral = renderToStaticMarkup(<DemoBanner copy={bannerCopy(demoFacts(demoOn))} />);
+    expect(neutral).toContain("bg-neutral-bg");
+    expect(neutral).not.toContain("<svg");
   });
 
   it("the banner renders both widths' copy", () => {

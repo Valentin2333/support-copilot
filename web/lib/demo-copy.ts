@@ -1,7 +1,7 @@
 import type { DashboardConfig, ReplyStatus, TicketSource } from "./schemas";
 
 /**
- * Demo copy (DESIGN 12.1, 14.7, 16.2, 20.3, 20.4; D-48, D-49). The dashboard states that
+ * Demo copy (DESIGN 12.1, 14.7, 16.2, 20.3, 20.4; D-49 to D-51). The dashboard states that
  * replies are never emailed, or that the demo resets, only when the API says it enforces it
  * (`GET /dashboard/config`): the web server's DEMO_MODE alone shows the banner and nothing more.
  * Pure functions, so every variant is unit tested.
@@ -24,27 +24,32 @@ export function demoFacts(config: DashboardConfig | null): DemoFacts {
   return { demoMode: true, resetClock: utcClock(config.demo_reset_at) };
 }
 
-export type BannerCopy = { short: string; full: string };
+/** `attention`: the API does not confirm demo mode, so approvals may email customers (D-51). */
+export type BannerCopy = { tone: "neutral" | "attention"; short: string; full: string };
 
 /** The demo banner (12.1). Only shown when the web server runs with DEMO_MODE=true. */
 export function bannerCopy(facts: DemoFacts): BannerCopy {
   const password = "Anyone with the password shown on the sign-in page can make changes.";
   if (facts.demoMode && facts.resetClock) {
     return {
+      tone: "neutral",
       short: `Public demo: no emails, resets daily at ${facts.resetClock} UTC.`,
       full: `Public demo with sample data. Replies are never emailed, and all tickets reset every day at ${facts.resetClock} UTC. ${password}`,
     };
   }
   if (facts.demoMode) {
     return {
+      tone: "neutral",
       short: "Public demo: replies are never emailed.",
       full: `Public demo with sample data. Replies are never emailed. ${password}`,
     };
   }
-  // D-48: the API does not confirm demo mode, so claim neither no email nor a reset.
+  // D-51: the API does not confirm demo mode (or cannot be read), so nothing about sample data,
+  // a reset or the password is known; what matters is that approvals may email customers.
   return {
-    short: "Public demo with sample data.",
-    full: "Public demo with sample data. Anyone with the demo password, shown on the sign-in page, can make changes.",
+    tone: "attention",
+    short: "Demo not confirmed: replies may be emailed.",
+    full: "Demo mode is not confirmed by the API, so approved replies to email tickets may be sent to customers.",
   };
 }
 

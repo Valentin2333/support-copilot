@@ -92,9 +92,8 @@ export const ticketSummary = z.object({
   created_at: isoDateTime,
   updated_at: isoDateTime,
   llm_cost_usd: z.number().nullable().optional(),
-  // Why a failed ticket failed, when the API knows a structured reason ("llm_budget" today;
-  // DESIGN G-16). A plain string so a new reason never makes a ticket unreadable; optional
-  // and nullable until every API reports it.
+  // Why a failed ticket failed: "llm_budget" or null (migration 0009, DESIGN G-16, D-51). A
+  // plain string so a new reason never makes a ticket unreadable; absent on an older API.
   failure_reason: z.string().nullable().optional(),
 });
 export type TicketSummary = z.infer<typeof ticketSummary>;

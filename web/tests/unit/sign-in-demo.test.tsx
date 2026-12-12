@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   readDashboardConfig: vi.fn(),
 }));
 
+vi.mock("server-only", () => ({}));
 vi.mock("@/lib/server/env", () => ({
   apiBaseUrl: () => "http://api.invalid",
   dashboardPassword: () => PASSWORD,

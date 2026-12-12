@@ -16,13 +16,18 @@ test.describe("dashboard demo flag without an API in demo mode", () => {
     await context.close();
   });
 
-  test("the banner claims no email or reset safeguard", async ({ page }) => {
+  test("the banner warns that replies may be emailed (D-51)", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/inbox");
     const banner = page.getByTestId("demo-banner");
+    await expect(banner).toHaveAttribute("data-tone", "attention");
     await expect(banner.locator("p:visible")).toHaveText(
-      "Public demo with sample data. Anyone with the demo password, shown on the sign-in page, can make changes.",
+      "Demo mode is not confirmed by the API, so approved replies to email tickets may be sent to customers.",
     );
-    await expect(banner).not.toContainText(/emailed|reset/);
+    await expect(banner).not.toContainText(/sample data|reset|password/);
+    await page.setViewportSize({ width: 375, height: 800 });
+    await expect(banner.locator("p:visible")).toHaveText(
+      "Demo not confirmed: replies may be emailed.",
+    );
   });
 });
