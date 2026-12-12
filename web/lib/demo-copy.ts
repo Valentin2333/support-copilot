@@ -105,6 +105,12 @@ export function quickApproveCopy(mode: SendMode): { title: string; confirm: stri
   };
 }
 
+/** The money dialog's last line about email (15.6, D-52), like the quick dialog; none for email. */
+export function moneyEmailLine(mode: SendMode): string | null {
+  if (mode === "email") return null;
+  return quickApproveCopy(mode).line;
+}
+
 /** The money dialog's confirm button (15.6, 14.7). */
 export function moneyConfirmLabel(mode: SendMode, edited: boolean): string {
   if (mode === "demo") return edited ? "Save edited reply" : "Approve";

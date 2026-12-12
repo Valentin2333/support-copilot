@@ -1,10 +1,16 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { MoneyApproveDialog } from "@/components/ticket/decision-dialogs";
+import type { SendMode } from "@/lib/demo-copy";
 import type { ApprovalReason } from "@/lib/schemas";
 
 // DESIGN 15.6 and D-29: one decision has one note.
-function render(props: { edited: boolean; editorNote?: string; reasons?: ApprovalReason[] }) {
+function render(props: {
+  edited: boolean;
+  editorNote?: string;
+  reasons?: ApprovalReason[];
+  mode?: SendMode;
+}) {
   return renderToStaticMarkup(
     <MoneyApproveDialog
       open
@@ -15,7 +21,7 @@ function render(props: { edited: boolean; editorNote?: string; reasons?: Approva
       order={null}
       edited={props.edited}
       editorNote={props.editorNote}
-      mode="email"
+      mode={props.mode ?? "email"}
       thresholdPercent={85}
       error={null}
     />,
@@ -49,5 +55,22 @@ describe("money dialog notes (D-29)", () => {
     const html = render({ edited: true, reasons: ["refund_request", "draft_promises_money"] });
     expect(html).toContain("I have checked the promise of money in this reply and it is intended.");
     expect(html).toContain("Tick the check above to continue.");
+  });
+});
+
+// D-52: the money dialog says what the quick dialog says about email.
+describe("money dialog email line (D-52)", () => {
+  it("demo: ends with 'Demo: nothing is emailed.'", () => {
+    const html = render({ edited: false, mode: "demo" });
+    expect(html).toContain('data-testid="money-email-line">Demo: nothing is emailed.</p>');
+    expect(html).not.toMatch(/send/i);
+  });
+
+  it("test ticket: 'Test ticket: nothing is emailed.'", () => {
+    expect(render({ edited: false, mode: "test" })).toContain("Test ticket: nothing is emailed.");
+  });
+
+  it("email ticket: no line", () => {
+    expect(render({ edited: false })).not.toContain("money-email-line");
   });
 });

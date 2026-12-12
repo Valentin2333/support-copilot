@@ -13,7 +13,7 @@ test.describe("daily LLM budget reached (D-49)", () => {
     await page.goto("/inbox");
     const notice = page.getByTestId("budget-notice");
     await expect(notice).toContainText(
-      /^Daily AI budget reached\. New tickets fail until \d{2}:\d{2} UTC\. Failed tickets can be reprocessed after that\.$/,
+      /^Daily AI budget used up until \d{2}:\d{2}\u00a0UTC\. New tickets fail until then; failed tickets can be reprocessed after that\.$/,
     );
     // Above the failed-replies notice, at the top of the queue.
     const box = await notice.boundingBox();

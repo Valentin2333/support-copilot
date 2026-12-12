@@ -74,7 +74,7 @@ function decisionKpis(stats: Stats, liveAwaiting: number | null): Kpi[] {
     {
       label: "Approval rate",
       value: rate(a.approval_rate),
-      context: "replies sent of decided tickets",
+      context: "approved or auto-approved, of decided tickets",
     },
     {
       label: "Edit rate",

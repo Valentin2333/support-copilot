@@ -45,11 +45,14 @@ export function budgetFailureBody(budget: LLMBudget | null): string {
   return `The agent stopped before drafting because today’s LLM budget is used up. The budget resets at ${budgetResetClock(budget)} UTC; reprocess the ticket after that.`;
 }
 
-/** The queue's compact notice: the visible line and its screen-reader continuation. */
+/**
+ * The queue's compact notice (D-52): one short visible line, with a no-break space so
+ * "{HH:MM} UTC" never splits if it wraps, and its screen-reader continuation.
+ */
 export function queueBudgetCopy(clock: string): { visible: string; hidden: string } {
   return {
-    visible: `Daily AI budget reached. New tickets fail until ${clock} UTC.`,
-    hidden: " Failed tickets can be reprocessed after that.",
+    visible: `Daily AI budget used up until ${clock}\u00a0UTC.`,
+    hidden: " New tickets fail until then; failed tickets can be reprocessed after that.",
   };
 }
 

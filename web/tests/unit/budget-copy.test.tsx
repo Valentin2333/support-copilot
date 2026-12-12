@@ -69,8 +69,8 @@ describe("budget reached (20.3)", () => {
 
   it("queue and test-email copy", () => {
     expect(queueBudgetCopy("00:00")).toEqual({
-      visible: "Daily AI budget reached. New tickets fail until 00:00 UTC.",
-      hidden: " Failed tickets can be reprocessed after that.",
+      visible: "Daily AI budget used up until 00:00\u00a0UTC.",
+      hidden: " New tickets fail until then; failed tickets can be reprocessed after that.",
     });
     expect(testEmailBudgetBody("00:00")).toBe(
       "A test ticket created now fails without a draft. The budget resets at 00:00 UTC; you can reprocess it then.",

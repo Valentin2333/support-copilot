@@ -5,7 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, TextArea } from "@/components/ui/fields";
 import { Notice } from "@/components/ui/notice";
-import { moneyConfirmLabel, quickApproveCopy, type SendMode } from "@/lib/demo-copy";
+import {
+  moneyConfirmLabel,
+  moneyEmailLine,
+  quickApproveCopy,
+  type SendMode,
+} from "@/lib/demo-copy";
 import { APPROVAL_REASON, reasonExplanation } from "@/lib/labels";
 import type { ApprovalReason, OrderSnapshot } from "@/lib/schemas";
 import { MoneyFacts } from "./approval-slip";
@@ -101,6 +106,7 @@ export function MoneyApproveDialog({
   const needsCheck = reasons.includes("draft_promises_money");
   const blocked = needsCheck && !checked;
   const confirmLabel = moneyConfirmLabel(mode, edited);
+  const emailLine = moneyEmailLine(mode);
 
   function confirm() {
     if (blocked) {
@@ -193,6 +199,7 @@ export function MoneyApproveDialog({
           )}
         </Field>
       )}
+      {emailLine ? <p data-testid="money-email-line">{emailLine}</p> : null}
       {error ? (
         <Notice tone="danger" headingLevel={null} alert>
           {error}
