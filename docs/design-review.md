@@ -4,9 +4,10 @@
 - **Date:** 2026-12-12
 - **Branch:** `feat/dashboard`
 - **Standard:** `docs/DESIGN.md` v1 including decisions D-1 to D-30.
-- **Stage:** 4 (initial visual review) and 5 (Impeccable audit), screenshots in `docs/screenshots/before/`; then 7 (final review, round 2 at the end of this file), screenshots in `docs/screenshots/after/`.
+- **Stage:** 4 (initial visual review) and 5 (Impeccable audit), screenshots in `docs/screenshots/before/`; then 7 (final review: round 2 in section 10, round 3 in section 11), screenshots in `docs/screenshots/after/`.
 - **Round 1 result (commit `5912f0b`):** 0 critical, 2 major, 16 minor, 9 optional.
-- **Round 2 result (commit `0904b79`):** see section 10. The only verdict line is at the end of the file.
+- **Round 2 result (commit `0904b79`):** 0 critical, 1 major, 1 minor, 1 optional (section 10).
+- **Round 3 result (commit `464f9a0`):** see section 11. The only verdict line is at the end of the file.
 
 DEGRADED: single-context (delegated run). Impeccable's critique normally runs its design review and its detector pass as two isolated sub-agents. I ran both in this one context because I am already a delegated sub-agent and a second agent would have changed the same shared database. To keep the design judgement independent of the detector, I wrote every finding from the browser before I read any detector output.
 
@@ -492,6 +493,115 @@ Round 1 reviewed commit `5912f0b74ef5bbe450d44f08fb87663dbba77f75`; round 1 verd
 
 N2 and N3 can be fixed in the same pass or recorded as accepted in DESIGN.md section 27.
 
-Reviewed commit: 0904b7936ddda13d77120d1bdda6d70538d908cf
+Round 2 reviewed commit `0904b7936ddda13d77120d1bdda6d70538d908cf`; round 2 verdict: changes requested (superseded by round 3 below).
 
-Verdict: CHANGES REQUESTED
+---
+
+## 11. Round 3 (Stage 7, final)
+
+- **Commit reviewed:** `464f9a09db36034205966f721686ec104b0a1f65` (HEAD of `feat/dashboard`). The web fixes are in `0171613c8a7d5470885c12e5a9bc5805a81ab0b5`; `464f9a0` adds D-47 to `docs/DESIGN.md` only, and `web/` has no change after `0171613`. The working tree was clean apart from the screenshot updates below.
+- **Standard:** `docs/DESIGN.md` with D-44 (links underlined at rest, 15.3a), D-45 (compact failed-replies notice, search and category on one row at 1280 px and wider), D-46 (queue row line 3 on one line) and D-47 (badges wrap whole beside the order number and confidence; category hidden below 2.5rem).
+- **Impeccable playbooks used:** setup (`impeccable context`, run earlier in this session), Operate mode, `audit` (axe, links, the detector), `critique` with `critique-rubric.md` (heuristics re-scored), `adapt` (320, 375, 768, 1024, 1280, 1440, 812x375), `harden` (long badge rows, the longest category value, the All view) and `craft-floor.md` as the bar. `polish` was not run. **DEGRADED: single-context (delegated run)**, as in rounds 1 and 2.
+- **Setup:** a new production build (`pnpm build`, then `pnpm start`) of this commit on 127.0.0.1:3300; the API (`LLM_MOCK=true`, throwaway secrets in the shell only) on 127.0.0.1:8100; the same database. I created a fresh awaiting money ticket and a fresh non-money ticket, because round 2's flows had decided the earlier ones. The round-2 failed ticket had been reprocessed, so I set it back to `failed` with the same error before retaking its screenshots.
+
+### 11.1 Status of round 2 findings
+
+| # | Finding | Status | Evidence (all in `docs/screenshots/after/`) |
+|---|---|---|---|
+| N1 | "Show all tickets" told apart by colour only | **Fixed (D-44)** | axe `link-in-text-block` no longer fires (0 violations in 45 scans). The link has a 1 px underline at rest with a 2 px offset, thickening to 2 px on keyboard focus with the 2 px petrol ring (`new-failed-notice-link-not-underlined-1440.png`, kept under its round-2 name so the pair lines up, now showing the fixed state; `focus-failed-notice-link-1440.png`; `failed-notice-375.png`). |
+| N2 | Queue top too tall at desktop widths | **Fixed (D-45)** | The notice is one line, 32 px tall, at every width ("21 replies not sent. Show all tickets"; the rest of the sentence is read by screen readers; in the All view it reads "21 replies not sent. Look for “Send failed”.", `failed-notice-all-view-1440.png`). Search and category share one row at 1280 px and wider. First queue row: y=475 at 1440x900 (round 2: 611), y=495 at 1280x800, y=399 at 1024, y=455 at 768, y=413 at 375 (`inbox-1440.png`, `inbox-1280.png`, `inbox-768.png`, `inbox-375.png`). |
+| N3 | Order number wrapped onto its own line | **Fixed (D-46, D-47)** | All view after 8 Load more (225 rows): line 3 is one line on every row at 768 px and wider except rows with three badges (10 rows at 1440, 18 at 1280), where the badges wrap whole and the order number and confidence stay beside them. The order number is never on a line of its own; the category truncates or hides as specified (`inbox-all-send-failed-row-1440.png`, `-1280.png`, `-375.png`, `queue-row-badges-wrap-1440.png`, `-1280.png`, `-375.png`). |
+
+### 11.2 Link audit (D-44, 15.3a)
+
+I collected every visible link on 17 routes at 1440 and at 375 (inbox, All view, empty search, five ticket states, a reply that failed, a ticket still processing, stats, reports, a report week, a non-Monday week, a missing week, test email, ticket not found, page not found) and read its computed `text-decoration-line`:
+- **Underlined at rest (13 distinct links):** "Show all tickets", "Send a test email" (orientation), "Clear filters", "Track the parcel (opens in a new tab)", the week links in the reports table, and the failed ticket ids on the report. All use `fg-accent`, a 1 px underline and a 2 px offset. Buttons styled as text links ("Clear filters", "Show full email") use the same style, so they look the same.
+- **Not underlined, all in the exempt contexts:**
+  - skip links (they look like buttons once focused);
+  - the wordmark and sidebar or drawer navigation;
+  - the view tabs and the stats period selector (segmented);
+  - queue rows (69 of them);
+  - button-styled links ("Next ticket needing approval", "Next week", "Week of 30 Nov 2026", "Back to inbox", "Go to inbox");
+  - the ArrowLeft back links ("All reports", and "Inbox" on the mobile ticket header).
+- **From the source:** the error-summary links on the test form use their own `underline underline-offset-2` in `danger-fg`, and toast action links use `linkClasses`. No toast in the current code passes an action, so none was rendered. `plainLinkClasses` (no underline) is used once, for the "All reports" back link.
+- **Result:** no text link in running text or standalone text is left without an underline.
+
+### 11.3 New findings
+
+**R3-1 (minor). At 1280 px the category select clips "Product question"**
+- **Screen and viewport:** `/inbox` and the queue beside `/tickets/[id]`, 1280 (the 172 px select). The value fits at 1440 (190 px select) and below 1280, where the full-width layout applies.
+- **Evidence:** `inbox-filter-product-question-1280.png` and `category-select-product-question-1280-zoom3x.png`, where the final "n" is cut off before the chevron. The 1440 comparison is `inbox-filter-product-question-1440.png`. The text is 107 px wide; the select has `px-3 pr-8` and `appearance: auto`, so Chromium reserves its own arrow area as well as the 32 px right padding.
+- **Why minor:** D-45 says the selected value "must stay fully readable at 172 px". Only one letter of one value is lost, at one width range, and the summary line under the filters repeats the full value ("Showing 6 tickets · Product question"), so nobody is misled.
+- **Fix:** reduce the right padding when the native arrow is drawn (for example `pr-2`), or switch to `appearance: none` with the chevron icon inside the 32 px padding. Then add an e2e check that `scrollWidth <= clientWidth` for the selected option text at 1280.
+
+**R3-2 (optional). In wrapped rows the order number and confidence sit between the two badge lines**
+- **Evidence:** in rows with three badges, the order number and confidence are vertically centred on the two-line badge group (14 px below the first badge line) (`queue-row-badges-wrap-1440.png`). D-47 describes them as "on the right of the first line".
+- **Fix:** align them with the first badge line (`self-start` with the badge line height), or reword D-47 to "beside the badges, vertically centred". Either is fine; the architect confirmed the built version.
+
+### 11.4 Accessibility and regression checks (round 3)
+
+- **axe-core 4.14.1:** 45 scans, the same set as round 2. That covers every queue screen (inbox, All view, empty search and 12 ticket states at 1440 and 375), plus stats, reports, report week, test email, not found, both money dialogs, the drawer and sign-in. Result: **0 critical, 0 serious, 0 moderate, 0 minor.**
+- **Page scroll (M1 regression check):** with the new screen-reader-only text in the notice and rows, the page still never scrolls at 1280 or 1440. `scrollHeight` equals the viewport on 9 ticket types and both inbox views, and `scrollY` stays 0 after a wheel turn over the sidebar.
+- **Search and category (D-45):** at 1280 px and wider the visible label reads "Search" and the input's accessible name is "Search subject or email", so the visible word starts the name and label-in-name holds; the placeholder is "Subject or email". Below 1280 px the full label is visible; at 375 the label is visually hidden as before. Both controls are 172 px at 1280 and 190 px at 1440.
+- **Keyboard:** the "Show all tickets" link is in the tab order and shows the 2 px petrol ring. Tab order from the skip link and `j`/`j`/`k` behave as in round 2. `/` focuses search, and Load more by keyboard moves focus to the first new row. The shortcuts dialog opens focused on its title with no ring (D-39). The stuck-retry dialog opens focused on Cancel.
+- **Reflow:** no horizontal scroll at 320 px on any screen. Line 3 never overflows; at 320 px the badges wrap whole on 57 of 225 rows, which is the specified last resort.
+- **Touch targets at 375 (coarse):** unchanged from round 2. Everything is at least 44 px except the skip links, the wordmark and inline links, which fall under the exceptions; "Show all tickets" is an inline link in a sentence.
+- **Detector:**
+  - Source: 1 finding, the same `side-tab` false positive on `customer-email.tsx` (the 2 px left border is specified in 21.3).
+  - Snapshots: 82 findings (round 2: 84), in the same rule groups as before. Nothing new.
+
+### 11.5 Screenshots (round 3)
+
+- **Retaken from this commit's build (67 files, same names as before):**
+  - every screen at 375, 768, 1280 and 1440;
+  - all ticket states at 1440 and the 375 ticket states;
+  - the queue interactions: skip link, row focus, split view, search with no match, Refund filter, Failed and Processing views, Load more, orientation dismissed, the category filter;
+  - forced colours, the shortcuts and stuck-retry dialogs, the landscape phone, and the failed-notice close-up.
+- **New (11 files):**
+  - `failed-notice-375.png`, `failed-notice-all-view-1440.png`, `focus-failed-notice-link-1440.png`;
+  - `inbox-filter-product-question-1280.png`, `-1440.png`, `category-select-product-question-1280-zoom3x.png`;
+  - `queue-row-badges-wrap-1280.png`, `-1440.png`, `-375.png`;
+  - `inbox-all-send-failed-row-1280.png`, `-375.png`.
+- **Kept from round 2:** files for states that do not show the queue, or that need a fresh decision. These are mainly the dialogs that make a decision, the decision results, the error states with the API stopped or capped, sign-in, loading and not-found. The queue in the background of some of those still shows the round-2 layout.
+- **Changed state:** `ticket-long-reply-1440.png` and `-375.png` now show the long reply after round 2's edit flow ("Final reply (edited)"), because that ticket was decided.
+- **Folder:** `docs/screenshots/after/`, 135 PNGs, about 15.0 MB.
+
+### 11.6 Critique and audit (round 3)
+
+| # | Heuristic | Round 2 | Round 3 | Note |
+|---|---|---|---|---|
+| 1 | Visibility of system status | 4 | 4 | Compact, specific failed-replies notice; delivery and processing states unchanged. |
+| 2 | Match with the real world | 4 | 4 | |
+| 3 | User control and freedom | 3 | 3 | Decisions are final by design. |
+| 4 | Consistency and standards | 3 | 3 | Links are now consistent everywhere. The 1280 select clip (R3-1) keeps this at 3. |
+| 5 | Error prevention | 4 | 4 | |
+| 6 | Recognition rather than recall | 4 | 4 | |
+| 7 | Flexibility and efficiency | 3 | 3 | No reply-status filter yet (G-4). |
+| 8 | Aesthetic and minimalist design | 3 | 4 | Queue header is compact again; rows are one line in nearly all cases. |
+| 9 | Error recovery | 4 | 4 | |
+| 10 | Help and documentation | 3 | 3 | |
+| **Total** | | **35/40** | **36/40** | **Excellent** (lower edge of the band) |
+
+| # | Audit dimension | Round 2 | Round 3 | Note |
+|---|---|---|---|---|
+| 1 | Accessibility | 3 | 3 | axe is clean. Kept at 3 because no real screen reader was used and the target-size results rely on the exceptions. |
+| 2 | Performance | 3 | 3 | Not profiled. |
+| 3 | Theming | 4 | 4 | Tokens only. The new compact notice and the container query use existing tokens. |
+| 4 | Responsive design | 4 | 4 | 320 to 1440 px clean; layout switch at 1280 as specified. |
+| 5 | Implementation integrity | 3 | 3 | N1 to N3 fixed with e2e coverage. R3-1 is a small spec miss at one width. |
+| **Total** | | **17/20** | **17/20** | **Good** |
+
+### 11.7 Not tested, and limits (round 3)
+
+- Same as round 2: no real screen reader, no physical touch device, Chromium only, no performance profiling, and the D-34 polling interval was not measured.
+- R3-1 was seen in Chromium on Windows. Other browsers draw the native select arrow differently, so the clip may differ there.
+- Not re-run in round 3, because their code did not change in `0171613`: the decision dialogs that make a decision, the API-down, 429 and turned-off states, and sign-in. Their round-2 results stand.
+- Test states set in the database are listed in sections 1, 10 and 11. The detector scanned saved signed-in page snapshots.
+
+### 11.8 Verdict
+
+No critical or major issues remain. The round-2 major (N1) is fixed and axe is clean on every screen. N2 and N3 are fixed as D-45 to D-47 specify. One new minor issue (R3-1, the select clip at 1280 px) and one optional note (R3-2) are left. They do not block the merge; fix them in the next pass or record them in DESIGN.md section 27.
+
+Reviewed commit: 464f9a09db36034205966f721686ec104b0a1f65
+
+Verdict: APPROVED
