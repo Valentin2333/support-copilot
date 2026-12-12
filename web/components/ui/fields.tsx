@@ -1,4 +1,4 @@
-import { WarningCircle } from "@phosphor-icons/react/ssr";
+import { CaretDown, WarningCircle } from "@phosphor-icons/react/ssr";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "./cn";
 
@@ -112,10 +112,22 @@ export function TextArea({ className, ...rest }: ComponentProps<"textarea">) {
   );
 }
 
+/**
+ * Native select with the browser's arrow replaced by our caret. Chromium draws its own arrow
+ * on top of the right padding, which clipped the longest value at 172 px (review R3-1); with
+ * `appearance-none` the 32 px right padding holds only the 16 px caret.
+ */
 export function Select({ className, children, ...rest }: ComponentProps<"select">) {
   return (
-    <select {...rest} className={cn(controlClasses, "h-control pr-8", className)}>
-      {children}
-    </select>
+    <span className="relative block w-full min-w-0">
+      <select {...rest} className={cn(controlClasses, "h-control appearance-none pr-8", className)}>
+        {children}
+      </select>
+      <CaretDown
+        size={16}
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-icon"
+      />
+    </span>
   );
 }

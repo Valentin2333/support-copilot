@@ -150,6 +150,48 @@ test.describe("layout at desktop widths", () => {
   });
 });
 
+test.describe("review round 3", () => {
+  test("at 1280 px the category select shows “Product question” in full (R3-1)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/inbox?view=all");
+    await page.waitForLoadState("networkidle");
+    const category = page.locator("#queue-category");
+    await category.selectOption("product_question");
+    await expect(category).toHaveValue("product_question");
+    const { scrollWidth, clientWidth } = await category.evaluate((select) => ({
+      scrollWidth: select.scrollWidth,
+      clientWidth: select.clientWidth,
+    }));
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+  });
+
+  test("order number and confidence sit on the first badge line (R3-2, D-47)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/inbox?view=all");
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator("[data-queue-row]").first()).toBeVisible();
+    const misaligned = await page.locator('[data-testid="row-meta"]').evaluateAll((lines) =>
+      lines.flatMap((line) => {
+        const firstBadge = line.firstElementChild?.firstElementChild;
+        if (!firstBadge) return [];
+        const top = firstBadge.getBoundingClientRect().top;
+        return ['[data-testid="row-order"]', '[data-testid="row-confidence"]'].flatMap(
+          (selector) => {
+            const item = line.querySelector(selector);
+            if (!item) return [];
+            return Math.abs(item.getBoundingClientRect().top - top) <= 1
+              ? []
+              : [`${selector} not on the first badge line: ${line.textContent}`];
+          },
+        );
+      }),
+    );
+    expect(misaligned).toEqual([]);
+  });
+});
+
 test.describe("key hints (D-35)", () => {
   test("key caps show at 1440 px with a fine pointer", async ({ page }) => {
     const created = await createTestFormTicket(EMAILS.unknownOrder, "kbd-wide");

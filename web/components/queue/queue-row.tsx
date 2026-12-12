@@ -81,8 +81,10 @@ export function QueueRow({
         </span>
         {/* Line 3 stays one line (DESIGN 14.8, D-46): badges, order number and confidence never
             shrink; the category takes what is left, truncates first and hides rather than
-            showing a few letters. Badges wrap, whole, only if they alone are too wide. */}
-        <span data-testid="row-meta" className="mt-2 flex items-center gap-2">
+            showing a few letters. Badges wrap, whole, when they do not fit with the order
+            number and confidence, which then stay on the first badge line (D-47): every item
+            is one badge high and the line aligns to the top. */}
+        <span data-testid="row-meta" className="mt-2 flex items-start gap-2">
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
             {showStatus ? (
               <Badge tone={status.tone} icon={status.icon}>
@@ -100,23 +102,29 @@ export function QueueRow({
           {ticket.order_number ? (
             <span
               data-testid="row-order"
-              className="shrink-0 font-mono text-caption text-fg-tertiary"
+              className="flex h-5 shrink-0 items-center font-mono text-caption text-fg-tertiary"
             >
               #{ticket.order_number}
             </span>
           ) : null}
           {ticket.confidence !== null ? (
-            <span className="tabular shrink-0 text-caption text-fg-tertiary">
+            <span
+              data-testid="row-confidence"
+              className="tabular flex h-5 shrink-0 items-center whitespace-pre text-caption text-fg-tertiary"
+            >
               {toPercent(ticket.confidence)}%
               {low ? <span className="text-attention-fg"> Low</span> : null}
             </span>
           ) : null}
           {ticket.category ? (
-            <span className="category-fit min-w-0 flex-1" data-testid="row-category">
+            <span
+              className="category-fit flex h-5 min-w-0 flex-1 items-center"
+              data-testid="row-category"
+            >
               <span
                 aria-hidden="true"
                 title={categoryLabel(ticket.category)}
-                className="hidden truncate text-caption text-fg-tertiary category-fits:block"
+                className="hidden min-w-0 truncate text-caption text-fg-tertiary category-fits:block"
               >
                 {categoryLabel(ticket.category)}
               </span>
