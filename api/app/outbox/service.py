@@ -4,6 +4,11 @@ Delivery is at most once. A claimed reply ('sending') is never handed out again 
 itself: if the sender crashed after sending but before reporting, a second claim would
 email the customer twice. A person can put a failed reply, or one stuck in 'sending'
 for 15 minutes, back in the queue (`retry_reply`), knowing it may then arrive twice.
+
+Demo mode (DEMO_MODE): nothing is ever handed to the sender. A claim returns no replies
+(a repeated claim_id too, so replies claimed before demo mode was turned on are not handed
+out again), and a retry is refused. This is the outbox's own check, independent of
+`delivery_columns` in app/tickets/service.py, which queues nothing in demo mode either.
 """
 
 import re
@@ -34,12 +39,21 @@ class ClaimMismatch(RuntimeError):
 
 
 class RetryNotAllowed(RuntimeError):
-    """The reply is not failed or stuck, so putting it back in the queue is refused."""
+    """The reply is not failed or stuck (or the API runs in demo mode), so putting it back
+    in the queue is refused."""
 
 
-async def claim_replies(pool: AsyncConnectionPool, claim_id: UUID, limit: int) -> list[OutboxReply]:
+DEMO_MODE_RETRY = "the API runs in demo mode (DEMO_MODE): replies are never emailed"
+
+
+async def claim_replies(
+    pool: AsyncConnectionPool, claim_id: UUID, limit: int, *, demo_mode: bool
+) -> list[OutboxReply]:
     """Claim up to `limit` pending replies. A claim_id that was used before returns that
-    claim's replies still waiting for a result, and never claims more."""
+    claim's replies still waiting for a result, and never claims more. In demo mode,
+    always nothing, without touching the database."""
+    if demo_mode:
+        return []
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn, conn.transaction():
         await repository.lock_claim_id(conn, claim_id)
         if await repository.claim_id_used(conn, claim_id):
@@ -70,8 +84,13 @@ async def record_result(
     return delivery(updated)
 
 
-async def retry_reply(pool: AsyncConnectionPool, ticket_id: UUID, *, retried_by: str) -> None:
-    """Put a failed reply, or one stuck in 'sending', back in the queue, recording who did."""
+async def retry_reply(
+    pool: AsyncConnectionPool, ticket_id: UUID, *, retried_by: str, demo_mode: bool
+) -> None:
+    """Put a failed reply, or one stuck in 'sending', back in the queue, recording who did.
+    Always refused in demo mode."""
+    if demo_mode:
+        raise RetryNotAllowed(DEMO_MODE_RETRY)
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn, conn.transaction():
         if await repository.requeue(conn, ticket_id, STUCK_AFTER_MINUTES, retried_by):
             return

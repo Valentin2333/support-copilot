@@ -117,6 +117,7 @@ UPDATABLE_COLUMNS = frozenset(
         "decided_at",
         "decision_note",
         "reply_status",
+        "reply_error",
     }
 )
 _JSONB_COLUMNS = frozenset({"order_snapshot", "citations", "tool_calls", "approval_reasons"})

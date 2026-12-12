@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from app.auth.dashboard import DASHBOARD_ACCESS, DASHBOARD_RESPONSES
 from app.config import Settings
+from app.llm.daily_budget import DailyBudgetError
 from app.llm.embeddings import EmbeddingError, active_embedding_model
 from app.rag.search import DEFAULT_K, MAX_K, MAX_QUERY_CHARS, PolicyHit, search_policies
 
@@ -46,6 +47,8 @@ async def search_policies_endpoint(
     settings: Settings = request.app.state.settings
     try:
         hits = await search_policies(request.app.state.pool, q, k, settings=settings)
+    except DailyBudgetError as error:
+        raise search_unavailable(str(error), error) from error
     except EmbeddingError as error:
         raise search_unavailable("the embedding service failed", error) from error
     except (PoolTimeout, psycopg.OperationalError) as error:

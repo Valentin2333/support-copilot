@@ -115,7 +115,7 @@ async def create_and_process(settings: Settings, ticket: NewTicket) -> Ticket:
     try:
         created = await service.create_ticket(pool, ticket)
         agent = create_ticket_agent(pool, settings, SeedOrdersProvider())
-        return await service.process_ticket(pool, agent, created.ticket.id)
+        return await service.process_ticket(pool, agent, created.ticket.id, demo_mode=False)
     finally:
         await pool.close()
 
@@ -148,7 +148,7 @@ async def test_order_status_ticket_is_auto_approved_and_stored(
     created = await service.create_ticket(pool, new_ticket(*ORDER_STATUS))
     agent = create_ticket_agent(pool, prepared_database, SeedOrdersProvider())
 
-    ticket = await service.process_ticket(pool, agent, created.ticket.id)
+    ticket = await service.process_ticket(pool, agent, created.ticket.id, demo_mode=False)
 
     assert ticket.status == "auto_approved"
     assert ticket.approval_required is False
@@ -179,8 +179,8 @@ async def test_processing_twice_changes_nothing(
     created = await service.create_ticket(pool, new_ticket(*REFUND))
     agent = create_ticket_agent(pool, prepared_database, SeedOrdersProvider())
 
-    first = await service.process_ticket(pool, agent, created.ticket.id)
-    second = await service.process_ticket(pool, agent, created.ticket.id)
+    first = await service.process_ticket(pool, agent, created.ticket.id, demo_mode=False)
+    second = await service.process_ticket(pool, agent, created.ticket.id, demo_mode=False)
 
     assert first.status == "awaiting_approval"
     assert second == first
@@ -193,14 +193,14 @@ async def test_llm_failure_marks_the_ticket_failed_and_a_retry_works(
     created = await service.create_ticket(pool, new_ticket(*REFUND))
     failing = agent_with(pool, prepared_database, ScriptedChat(fail_on="draft_reply"))
 
-    failed = await service.process_ticket(pool, failing, created.ticket.id)
+    failed = await service.process_ticket(pool, failing, created.ticket.id, demo_mode=False)
 
     assert failed.status == "failed"
     assert failed.error == "draft_reply failed: draft_reply: chat request failed (Timeout)"
     assert (failed.draft_reply, failed.final_reply, failed.approval_required) == (None, None, None)
 
     working = agent_with(pool, prepared_database, ScriptedChat())
-    retried = await service.process_ticket(pool, working, created.ticket.id)
+    retried = await service.process_ticket(pool, working, created.ticket.id, demo_mode=False)
 
     assert retried.status == "awaiting_approval"
     assert retried.error is None
@@ -238,14 +238,24 @@ async def test_two_decisions_at_once_exactly_one_wins(
 ) -> None:
     created = await service.create_ticket(pool, new_ticket(*REFUND))
     agent = create_ticket_agent(pool, prepared_database, SeedOrdersProvider())
-    await service.process_ticket(pool, agent, created.ticket.id)
+    await service.process_ticket(pool, agent, created.ticket.id, demo_mode=False)
 
     results = await asyncio.gather(
         service.decide_ticket(
-            pool, agent, created.ticket.id, HumanDecision(action="approve"), decided_by="Ana"
+            pool,
+            agent,
+            created.ticket.id,
+            HumanDecision(action="approve"),
+            decided_by="Ana",
+            demo_mode=False,
         ),
         service.decide_ticket(
-            pool, agent, created.ticket.id, HumanDecision(action="reject"), decided_by="Ben"
+            pool,
+            agent,
+            created.ticket.id,
+            HumanDecision(action="reject"),
+            decided_by="Ben",
+            demo_mode=False,
         ),
         return_exceptions=True,
     )
@@ -268,14 +278,19 @@ async def test_a_row_left_behind_by_its_graph_is_repaired_by_the_next_decision(
     between the two). The next decision repairs the row from the graph and is refused."""
     created = await service.create_ticket(pool, new_ticket(*REFUND))
     agent = create_ticket_agent(pool, prepared_database, SeedOrdersProvider())
-    paused = await service.process_ticket(pool, agent, created.ticket.id)
+    paused = await service.process_ticket(pool, agent, created.ticket.id, demo_mode=False)
     await agent.resume(str(paused.id), HumanDecision(action="approve", note="first"), "Ana")
     stuck = await service.get_ticket(pool, paused.id, MOCK_EMBEDDING_MODEL)
     assert stuck.status == "awaiting_approval"  # the row missed the decision
 
     with pytest.raises(service.TicketNotAwaitingApproval) as refused:
         await service.decide_ticket(
-            pool, agent, paused.id, HumanDecision(action="reject"), decided_by="Ben"
+            pool,
+            agent,
+            paused.id,
+            HumanDecision(action="reject"),
+            decided_by="Ben",
+            demo_mode=False,
         )
 
     assert str(refused.value) == "ticket was already decided (approved)"
@@ -297,7 +312,7 @@ async def test_a_run_that_crashed_before_finalize_is_completed_by_the_next_decis
     and not replaced."""
     created = await service.create_ticket(pool, new_ticket(*REFUND))
     agent = create_ticket_agent(pool, prepared_database, SeedOrdersProvider())
-    paused = await service.process_ticket(pool, agent, created.ticket.id)
+    paused = await service.process_ticket(pool, agent, created.ticket.id, demo_mode=False)
     payload = ResumePayload(
         decision=HumanDecision(action="edit", reply_text="Edited by staff."),
         decided_by="staff",
@@ -311,7 +326,12 @@ async def test_a_run_that_crashed_before_finalize_is_completed_by_the_next_decis
 
     with pytest.raises(service.TicketNotAwaitingApproval) as refused:
         await service.decide_ticket(
-            pool, agent, paused.id, HumanDecision(action="reject"), decided_by="Ben"
+            pool,
+            agent,
+            paused.id,
+            HumanDecision(action="reject"),
+            decided_by="Ben",
+            demo_mode=False,
         )
 
     assert str(refused.value) == "ticket was already decided (approved)"
@@ -445,7 +465,7 @@ async def test_list_filters_and_pagination(
             email=f"{marker}@example.com",
         )
         created = await service.create_ticket(pool, ticket)
-        await service.process_ticket(pool, agent, created.ticket.id)
+        await service.process_ticket(pool, agent, created.ticket.id, demo_mode=False)
         ids.append(created.ticket.id)
     unprocessed = new_ticket("Hello", "Just a note.", email=f"{marker}-mail@example.com")
     await service.create_ticket(pool, unprocessed)

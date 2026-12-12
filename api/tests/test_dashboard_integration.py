@@ -47,9 +47,11 @@ def database(database_url: str) -> Iterator[str]:
 
 @pytest.fixture
 def empty_database(database: str) -> str:
-    """The scratch database without tickets: each test counts from zero."""
+    """The scratch database without tickets: each test counts from zero. Test-form runs
+    outlive their ticket (migration 0008), so they are deleted too."""
     with psycopg.connect(database) as conn:
         conn.execute("DELETE FROM tickets")
+        conn.execute("DELETE FROM test_form_runs")
     return database
 
 
@@ -222,7 +224,7 @@ def test_the_test_form_answers_429_with_retry_after_at_the_cap(
 ) -> None:
     scheduled: list[UUID] = []
 
-    async def no_agent_run(pool: Any, agent: Any, ticket_id: UUID) -> None:
+    async def no_agent_run(pool: Any, agent: Any, ticket_id: UUID, *, demo_mode: bool) -> None:
         scheduled.append(ticket_id)  # the cap is what is tested here, not the agent
 
     monkeypatch.setattr(service, "process_ticket", no_agent_run)
@@ -346,7 +348,7 @@ def test_a_failed_webhook_ticket_can_be_sent_back_to_the_agent(
 ) -> None:
     scheduled: list[UUID] = []
 
-    async def record_run(pool: Any, agent: Any, ticket_id: UUID) -> None:
+    async def record_run(pool: Any, agent: Any, ticket_id: UUID, *, demo_mode: bool) -> None:
         scheduled.append(ticket_id)
 
     with psycopg.connect(empty_database) as conn:
@@ -378,7 +380,7 @@ def test_a_failed_webhook_ticket_can_be_sent_back_to_the_agent(
 def test_reprocessing_a_test_form_ticket_counts_against_its_caps(
     empty_database: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def no_agent_run(pool: Any, agent: Any, ticket_id: UUID) -> None:
+    async def no_agent_run(pool: Any, agent: Any, ticket_id: UUID, *, demo_mode: bool) -> None:
         return None
 
     with psycopg.connect(empty_database) as conn:
@@ -432,7 +434,9 @@ async def test_a_double_click_on_reprocess_runs_the_agent_once(
     """Both clicks are accepted, but the runner and the atomic claim start one run."""
     runs: list[UUID] = []
 
-    async def slow_run(pool: AsyncConnectionPool, agent: Any, claimed: Any) -> Any:
+    async def slow_run(
+        pool: AsyncConnectionPool, agent: Any, claimed: Any, *, demo_mode: bool
+    ) -> Any:
         runs.append(claimed.id)
         await asyncio.sleep(0.2)
         return claimed
@@ -449,7 +453,7 @@ async def test_a_double_click_on_reprocess_runs_the_agent_once(
         row = await cursor.fetchone()
     assert row is not None
     ticket_id = UUID(str(row[0]))
-    runner = IntakeRunner(pool, agent=None, max_concurrency=2)  # type: ignore[arg-type]
+    runner = IntakeRunner(pool, agent=None, max_concurrency=2, demo_mode=False)  # type: ignore[arg-type]
 
     clicks = await asyncio.gather(
         *(
@@ -461,7 +465,7 @@ async def test_a_double_click_on_reprocess_runs_the_agent_once(
         runner.schedule(ticket.id)
     # Even two runs started side by side (two API instances) claim the ticket only once.
     await asyncio.gather(
-        *(service.process_ticket(pool, None, ticket_id) for _ in range(2))  # type: ignore[arg-type]
+        *(service.process_ticket(pool, None, ticket_id, demo_mode=False) for _ in range(2))  # type: ignore[arg-type]
     )
     await runner.wait_idle()
     await runner.close()
@@ -479,12 +483,24 @@ def test_the_dashboard_config_shows_safe_settings(empty_database: str) -> None:
         response = client.get("/dashboard/config")
 
     assert response.status_code == 200
-    assert response.json() == {
+    body = response.json()
+    resets_at = body["llm_budget"].pop("resets_at")
+    assert body == {
         "auto_approve_threshold": 0.9,
         "llm_mock": True,
         "test_form_max_per_hour": 5,
         "test_form_max_per_day": 200,
+        "demo_mode": False,
+        "demo_reset_at": None,
+        "llm_budget": {
+            "daily_budget_usd": 1.0,
+            "applies": False,
+            "spent_today_usd": 0.0,
+            "unpriced_calls_today": 0,
+            "reached": False,
+        },
     }
+    assert datetime.fromisoformat(resets_at).time() == datetime.min.time()  # 00:00 UTC
 
 
 # --- seed_demo --extra ------------------------------------------------------------------

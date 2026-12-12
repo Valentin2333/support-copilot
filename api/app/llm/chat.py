@@ -22,6 +22,9 @@ Resilience, in real mode:
    errors (bad key, bad request) fail at once: retrying cannot fix them.
 4. When the retries are used up, `LLM_FALLBACK_MODEL` (if set) gets one attempt.
 5. An answer that does not match the schema gets exactly one more attempt.
+6. Before every attempt, the daily LLM budget is checked (`app/llm/daily_budget.py`). Once
+   it is reached no attempt starts: `DailyBudgetReached` is raised (not an LLMError, and
+   never retried).
 
 Every attempt is one row in `llm_calls` (`app/llm/call_log.py`): LiteLLM's callback
 writes it, except for an attempt cut off by our own clock, which LiteLLM never sees
@@ -54,6 +57,7 @@ from app.llm.call_log import (
     record_call,
     record_invalid_output,
 )
+from app.llm.daily_budget import check_daily_budget
 from app.llm.retry import backoff_delay, is_retryable
 
 logger = logging.getLogger(__name__)
@@ -219,6 +223,7 @@ class ChatClient:
                     raise out_of_time(task, last_error)
                 if wait:
                     await self._sleep(wait)
+                await check_daily_budget(self.settings)
                 budget.started_any = True
                 try:
                     return await self._send_once(task, messages, output_model, plan, budget)

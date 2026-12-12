@@ -203,7 +203,7 @@ def test_ticket_detail_and_list_show_llm_usage_without_storing_text(
             created = await service.create_ticket(pool, new_ticket())
             agent = create_ticket_agent(pool, prepared_database, SeedOrdersProvider())
             async with llm_call_logging(PostgresCallLog(pool), prepared_database):
-                await service.process_ticket(pool, agent, created.ticket.id)
+                await service.process_ticket(pool, agent, created.ticket.id, demo_mode=False)
             return created.ticket.id
         finally:
             await pool.close()

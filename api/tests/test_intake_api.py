@@ -276,7 +276,7 @@ class FakeProcessing:
         self.max_running = 0
         self.cancelled = 0
 
-    async def __call__(self, pool: Any, agent: Any, ticket_id: UUID) -> None:
+    async def __call__(self, pool: Any, agent: Any, ticket_id: UUID, *, demo_mode: bool) -> None:
         self.calls.append(ticket_id)
         self.running += 1
         self.max_running = max(self.max_running, self.running)
@@ -295,7 +295,7 @@ def runner_with(
     monkeypatch: pytest.MonkeyPatch, fake: FakeProcessing, concurrency: int = 2
 ) -> IntakeRunner:
     monkeypatch.setattr(service, "process_ticket", fake)
-    return IntakeRunner(pool=None, agent=None, max_concurrency=concurrency)  # type: ignore[arg-type]
+    return IntakeRunner(pool=None, agent=None, max_concurrency=concurrency, demo_mode=False)  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio

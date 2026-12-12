@@ -30,6 +30,7 @@ from app.agent.nodes import AgentDeps, AgentNodes, route_after_classify, route_a
 from app.agent.schemas import HumanDecision, ResumePayload, TicketInput
 from app.agent.state import AgentState, initial_state
 from app.llm.chat import LLMError
+from app.llm.daily_budget import DailyBudgetError
 from app.llm.embeddings import EmbeddingError
 
 logger = logging.getLogger(__name__)
@@ -112,8 +113,8 @@ def guarded(name: str, node: Node) -> Node:
 
 def safe_error_message(error: Exception) -> str:
     """A short message without provider or database details (those can leak data)."""
-    if isinstance(error, LLMError):
-        return str(error)  # LLMError messages are written to be safe
+    if isinstance(error, LLMError | DailyBudgetError):
+        return str(error)  # their messages are written to be safe
     if isinstance(error, EmbeddingError):
         return "the embedding service failed"
     if isinstance(error, psycopg.Error):

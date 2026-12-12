@@ -68,9 +68,9 @@ def process_calls(monkeypatch: pytest.MonkeyPatch) -> list[UUID]:
     calls: list[UUID] = []
     original = service.process_ticket
 
-    async def counting(pool: Any, agent: Any, ticket_id: UUID) -> Any:
+    async def counting(pool: Any, agent: Any, ticket_id: UUID, *, demo_mode: bool) -> Any:
         calls.append(ticket_id)
-        return await original(pool, agent, ticket_id)
+        return await original(pool, agent, ticket_id, demo_mode=demo_mode)
 
     monkeypatch.setattr(service, "process_ticket", counting)
     return calls
@@ -338,7 +338,7 @@ async def test_an_interrupted_run_puts_the_ticket_back_to_received(settings: Set
         )
         ticket_id = (await service.create_ticket(pool, new)).ticket.id
         agent = BlockingAgent()
-        run = asyncio.create_task(service.process_ticket(pool, agent, ticket_id))  # type: ignore[arg-type]
+        run = asyncio.create_task(service.process_ticket(pool, agent, ticket_id, demo_mode=False))  # type: ignore[arg-type]
         await asyncio.wait_for(agent.started.wait(), timeout=5)
         claimed = await service.get_ticket(pool, ticket_id, MOCK_EMBEDDING_MODEL)
 
@@ -436,7 +436,7 @@ async def test_a_run_cancelled_while_saving_its_result_still_saves_it(
         )
         ticket_id = (await service.create_ticket(pool, new)).ticket.id
         agent = create_ticket_agent(pool, settings, SeedOrdersProvider())
-        run = asyncio.create_task(service.process_ticket(pool, agent, ticket_id))
+        run = asyncio.create_task(service.process_ticket(pool, agent, ticket_id, demo_mode=False))
         await asyncio.wait_for(saving.wait(), timeout=10)
 
         run.cancel()

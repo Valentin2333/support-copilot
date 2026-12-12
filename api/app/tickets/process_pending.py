@@ -24,6 +24,7 @@ from app.agent.factory import create_ticket_agent
 from app.config import Settings, get_settings
 from app.db import create_pool
 from app.llm.call_log import PostgresCallLog, llm_call_logging
+from app.llm.daily_budget import PostgresSpendLedger, daily_budget
 from app.orders.provider import SeedOrdersProvider
 from app.tickets.service import process_ticket, unprocessed_webhook_tickets
 
@@ -38,10 +39,11 @@ async def process_pending(settings: Settings, include_failed: bool = False) -> C
         # The same orders provider the API uses by default (app/main.py).
         agent = create_ticket_agent(pool, settings, SeedOrdersProvider())
         statuses: Counter[str] = Counter()
-        async with llm_call_logging(PostgresCallLog(pool), settings):
+        ledger = PostgresSpendLedger(pool)
+        async with llm_call_logging(PostgresCallLog(pool), settings), daily_budget(ledger):
             ticket_ids = await unprocessed_webhook_tickets(pool, include_failed=include_failed)
             for ticket_id in ticket_ids:
-                ticket = await process_ticket(pool, agent, ticket_id)
+                ticket = await process_ticket(pool, agent, ticket_id, demo_mode=settings.demo_mode)
                 statuses[ticket.status] += 1
         return statuses
     finally:

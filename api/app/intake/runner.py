@@ -29,9 +29,17 @@ RECOVERY_POOL_TIMEOUT_SECONDS = 30.0
 
 
 class IntakeRunner:
-    def __init__(self, pool: AsyncConnectionPool, agent: TicketAgent, max_concurrency: int) -> None:
+    def __init__(
+        self,
+        pool: AsyncConnectionPool,
+        agent: TicketAgent,
+        max_concurrency: int,
+        *,
+        demo_mode: bool,
+    ) -> None:
         self._pool = pool
         self._agent = agent
+        self._demo_mode = demo_mode  # DEMO_MODE: replies are recorded as not sent
         self._slots = asyncio.Semaphore(max_concurrency)
         self._tasks: set[asyncio.Task[None]] = set()
         self._scheduled: set[UUID] = set()  # queued or running, so never scheduled twice
@@ -85,7 +93,9 @@ class IntakeRunner:
                     # Shutting down: do not start a new run. The ticket stays 'received'
                     # and is picked up again on the next start.
                     return
-                await service.process_ticket(self._pool, self._agent, ticket_id)
+                await service.process_ticket(
+                    self._pool, self._agent, ticket_id, demo_mode=self._demo_mode
+                )
         except Exception as error:
             logger.error(
                 "Background processing of ticket %s failed: %s", ticket_id, type(error).__name__
