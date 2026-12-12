@@ -21,6 +21,7 @@ from pydantic import SecretStr
 
 from app.agent.factory import create_ticket_agent
 from app.agent.graph import TicketAgent
+from app.agent.nodes import AgentDeps
 from app.agent.schemas import HumanDecision
 from app.config import Settings
 from app.db import create_pool
@@ -31,12 +32,14 @@ from app.main import create_app
 from app.orders.provider import SeedOrdersProvider
 from app.outbox import service as outbox
 from app.rag.ingest import ingest_policies
+from app.tickets import repository as tickets_repository
 from app.tickets import service
 from app.tickets.models import NewTicket, Ticket, TicketSource
 from app.tickets.seed_demo import DEMO_TICKETS
 from app.tickets.service import DEMO_REPLY_NOT_SENT
 from tests.conftest import scratch_database
 from tests.dashboard import ACTOR_HEADERS, TEST_ACTOR, TEST_DASHBOARD_SECRET, dashboard_client
+from tests.fakes import ScriptedChat, fixed_search
 from tests.signed import TEST_FORM_SECRET, TEST_OUTBOX_SECRET, TEST_WEBHOOK_SECRET, signed_post
 
 pytestmark = pytest.mark.integration
@@ -208,6 +211,7 @@ async def test_at_the_budget_the_agent_run_fails_visibly_and_can_be_retried_late
 
     assert failed.status == "failed"
     assert failed.error == BUDGET_REACHED
+    assert failed.failure_reason == "llm_budget"
     assert failed.final_reply is None
     assert failed.reply_status == "none"
     # Retryable: an operator can reprocess it once the budget allows (here: the next day,
@@ -219,10 +223,78 @@ async def test_at_the_budget_the_agent_run_fails_visibly_and_can_be_retried_late
         caps=service.FormSpendCaps(per_hour=1, per_day=1),
     )
     assert marked.status == "failed"
+    assert marked.failure_reason == "llm_budget"  # still failed until the new run starts
     retried = await service.process_ticket(
         pool, mock_agent(pool, empty_database), created.ticket.id, demo_mode=False
     )
     assert retried.status == "auto_approved"
+    assert retried.failure_reason is None
+    assert retried.error is None
+
+
+@pytest.mark.asyncio
+async def test_a_failure_for_another_reason_has_no_failure_reason(
+    pool: AsyncConnectionPool, empty_database: str
+) -> None:
+    created = await service.create_ticket(pool, new_ticket(ORDER_STATUS))
+    agent = TicketAgent(
+        AgentDeps(
+            chat=ScriptedChat(fail_on="classify"),
+            orders=SeedOrdersProvider(),
+            search_policies=fixed_search,
+            auto_approve_threshold=0.85,
+        )
+    )
+
+    failed = await service.process_ticket(pool, agent, created.ticket.id, demo_mode=False)
+
+    assert failed.status == "failed"
+    assert failed.error == "classify failed: classify: chat request failed (Timeout)"
+    assert failed.failure_reason is None
+
+
+def test_the_ticket_api_reports_the_failure_reason_in_rows_and_detail(
+    empty_database: str,
+) -> None:
+    async def budget_failed_ticket() -> UUID:
+        connection_pool = create_pool(empty_database)
+        await connection_pool.open(wait=True)
+        try:
+            created = await service.create_ticket(connection_pool, new_ticket(ORDER_STATUS))
+            async with connection_pool.connection() as conn:
+                await tickets_repository.mark_failed(
+                    conn, created.ticket.id, BUDGET_REACHED, "llm_budget"
+                )
+            return created.ticket.id
+        finally:
+            await connection_pool.close()
+
+    ticket_id = asyncio.run(budget_failed_ticket())
+    with dashboard_client(create_app(settings_for(empty_database))) as client:
+        rows = client.get("/tickets", params={"status": "failed"}).json()["items"]
+        detail = client.get(f"/tickets/{ticket_id}").json()
+
+    assert [(row["id"], row["failure_reason"]) for row in rows] == [(str(ticket_id), "llm_budget")]
+    assert detail["failure_reason"] == "llm_budget"
+
+
+@pytest.mark.asyncio
+async def test_only_a_failed_ticket_can_carry_a_failure_reason(pool: AsyncConnectionPool) -> None:
+    created = await service.create_ticket(pool, new_ticket(ORDER_STATUS))
+
+    with pytest.raises(psycopg.errors.CheckViolation):
+        async with pool.connection() as conn:
+            await conn.execute(
+                "UPDATE tickets SET failure_reason = 'llm_budget' WHERE id = %s",
+                (created.ticket.id,),
+            )
+    with pytest.raises(psycopg.errors.CheckViolation):
+        async with pool.connection() as conn:
+            await conn.execute(
+                "UPDATE tickets SET status = 'failed', error = 'x', failure_reason = 'other' "
+                "WHERE id = %s",
+                (created.ticket.id,),
+            )
 
 
 def test_the_dashboard_config_reports_demo_mode_the_next_reset_and_the_budget(

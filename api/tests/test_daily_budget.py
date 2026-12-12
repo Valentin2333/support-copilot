@@ -12,12 +12,12 @@ import pytest
 import pytest_asyncio
 from pydantic import SecretStr
 
-from app.agent.graph import safe_error_message
+from app.agent.graph import failure_reason, safe_error_message
 from app.agent.schemas import TicketClassification
 from app.config import Settings
 from app.dashboard.routes import budget_reached
 from app.llm import daily_budget
-from app.llm.chat import ChatClient
+from app.llm.chat import ChatClient, LLMError
 from app.llm.daily_budget import (
     UNPRICED_CALL_ESTIMATE_USD,
     DailyBudgetReached,
@@ -160,6 +160,12 @@ def test_the_ticket_error_says_why_it_failed() -> None:
         "daily LLM budget reached (resets at 00:00 UTC)"
     )
     assert safe_error_message(DailyBudgetUnknown()) == "daily LLM budget could not be checked"
+
+
+def test_only_a_reached_budget_is_a_machine_readable_failure_reason() -> None:
+    assert failure_reason(DailyBudgetReached()) == "llm_budget"
+    assert failure_reason(DailyBudgetUnknown()) is None  # the database, not the budget
+    assert failure_reason(LLMError("classify: chat request failed (Timeout)")) is None
 
 
 def test_the_budget_resets_at_the_next_midnight_utc() -> None:

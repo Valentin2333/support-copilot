@@ -67,7 +67,7 @@ docker compose exec api python -m app.demo.reset
 
 ## When the daily LLM budget is reached
 
-What you see: new tickets end up `failed` with "classify failed: daily LLM budget reached (resets at 00:00 UTC)", policy search answers 503 with the same reason, `llm_budget.reached` is `true` in `/dashboard/config`, and the API logs `Daily LLM budget reached: a real LLM call was refused`. Nothing is sent and no model is called.
+What you see: new tickets end up `failed` with "classify failed: daily LLM budget reached (resets at 00:00 UTC)" and `failure_reason` `llm_budget`, policy search answers 503 with the same reason, `llm_budget.reached` is `true` in `/dashboard/config`, and the API logs `Daily LLM budget reached: a real LLM call was refused`. Nothing is sent and no model is called.
 
 1. Check what was spent today and on what (run in `psql`, `docker compose exec db psql -U copilot copilot`):
 

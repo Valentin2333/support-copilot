@@ -14,6 +14,7 @@ from app.agent.schemas import (
     ORDER_NOT_FOUND_RESULT,
     ApprovalReason,
     Category,
+    FailureReason,
 )
 
 TicketStatus = Literal[
@@ -134,6 +135,12 @@ class TicketSummary(BaseModel):
     reply_status: ReplyStatus = Field(
         description="Delivery of final_reply: none (nothing to send), pending, sending, "
         "sent or failed. Only email tickets (source n8n) are ever sent."
+    )
+    failure_reason: FailureReason | None = Field(
+        default=None,
+        description="Why a failed ticket failed, machine-readable: 'llm_budget' (the daily "
+        "LLM budget was reached; reprocess it after it resets), or null (any other failure, "
+        "or not failed). Cleared when a new run starts. More values may be added.",
     )
     created_at: datetime
     updated_at: datetime

@@ -23,7 +23,7 @@ from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
 from app.agent.graph import AgentNodeError, AgentOutcome, NotAwaitingApproval, TicketAgent
-from app.agent.schemas import HumanDecision, TicketInput
+from app.agent.schemas import FailureReason, HumanDecision, TicketInput
 from app.config import Settings
 from app.llm.call_log import ticket_scope
 from app.tickets import repository
@@ -209,7 +209,9 @@ async def _run_agent(
         with ticket_scope(str(ticket_id)):
             outcome = await agent.start(ticket_input(claimed))
     except AgentNodeError as error:
-        return await asyncio.shield(_fail(pool, ticket_id, error.safe_message))
+        return await asyncio.shield(
+            _fail(pool, ticket_id, error.safe_message, error.failure_reason)
+        )
     except Exception as error:
         logger.error(
             "Agent run for ticket %s failed outside a node: %s", ticket_id, type(error).__name__
@@ -493,7 +495,12 @@ async def _release(pool: AsyncConnectionPool, ticket_id: UUID) -> None:
         logger.error("Could not release interrupted ticket %s: %s", ticket_id, type(error).__name__)
 
 
-async def _fail(pool: AsyncConnectionPool, ticket_id: UUID, message: str) -> Ticket:
+async def _fail(
+    pool: AsyncConnectionPool,
+    ticket_id: UUID,
+    message: str,
+    failure_reason: FailureReason | None = None,
+) -> Ticket:
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
-        await repository.mark_failed(conn, ticket_id, message)
+        await repository.mark_failed(conn, ticket_id, message, failure_reason)
         return await _require_ticket(conn, ticket_id)
