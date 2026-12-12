@@ -444,6 +444,31 @@ Base unit 4 px (`--spacing: 0.25rem`, Tailwind's default multiplier). The dense 
 | `--spacing-control-lg` | 2.5rem (40 px) |
 | `--spacing-touch` | 2.75rem (44 px) |
 
+**Component sizes** (`:root` variables, used as `w-(--size-dialog-sm)` and the like; accepted from the frontend build, D-24). Values that sections 12 to 21 name in prose live here, so no component hard-codes them:
+
+| Variable | Value | Use |
+|---|---|---|
+| `--size-dialog-sm` | 27.5rem (440 px) | Small dialog (15.5) |
+| `--size-dialog-md` | 35rem (560 px) | Medium dialog (15.5) |
+| `--size-drawer` | 17.5rem (280 px) | Mobile nav drawer (12.1), capped at 85 vw |
+| `--size-toast` | 25rem (400 px) | Toast max width (14.11) |
+| `--size-aside` | 17.5rem (280 px) | Test email "What happens next" aside (13, 21.7) |
+| `--size-tooltip` | 16rem (256 px) | Tooltip max width (14.13) |
+| `--size-chart` | 12.5rem (200 px) | Plot height of vertical bar and line charts (19.2) |
+
+**Layout utilities and variants** (defined with `@utility` / `@custom-variant` in `globals.css`; D-24):
+
+| Name | Definition | Use |
+|---|---|---|
+| `h-app` | `calc(100dvh - var(--banner-height, 0px))` | Height of the app below the demo banner (split pane at >= 1280 px) |
+| `top-app` | `top: var(--banner-height, 0px)` | Sticky elements that sit below the demo banner |
+| `grid-cols-hbar` | `minmax(0, 2fr) minmax(0, 3fr) auto` | Horizontal bar rows: label, bar, value (19) |
+| `grid-cols-aside` | `minmax(0, 1fr) var(--size-aside)` | Main column + aside (test email at >= 1280 px) |
+| `short:` | `@media (max-height: 30rem)` (480 px) | Decision bar stops being sticky (13) |
+| `tall:` | `@media (min-height: 37.5rem)` (600 px) | Sign-in panel is vertically centered (21.1) |
+
+New sizes, utilities or variants follow the same path: add them here first, then in `globals.css`.
+
 **Containers** (`--container-*`, giving `max-w-*` and `@*` container variants):
 
 | Token | Value | Use |
@@ -514,7 +539,7 @@ Tailwind 4 has no theme namespace for z-index, so these are `:root` variables us
 
 ## 10. Icons
 
-**One library: Phosphor** (`@phosphor-icons/react`), weight `regular` everywhere; no `fill`, `bold` or `duotone` weights. In Server Components import from the package's SSR entry (`@phosphor-icons/react/dist/ssr`). Adding the package needs an ADR (CLAUDE.md dependency rule; see D-9).
+**One library: Phosphor** (`@phosphor-icons/react`), weight `regular` everywhere; no `fill`, `bold` or `duotone` weights. In Server Components import from the package's SSR entry, `@phosphor-icons/react/ssr` (the export path of the installed version; D-25). Adding the package needs an ADR (CLAUDE.md dependency rule; see D-9).
 
 **Sizes** (as `size` prop, in px): 14 inside badges and tags, 16 default (buttons, rows, inline), 20 navigation and empty states. Nothing else.
 
@@ -539,6 +564,8 @@ Tailwind 4 has no theme namespace for z-index, so these are `:root` variables us
 | Search / filter | `MagnifyingGlass` / `Funnel` |
 | Back | `ArrowLeft` |
 | Next / previous ticket | `CaretDown` / `CaretUp` |
+| Table sort direction (ascending / descending) | `ArrowUp` / `ArrowDown` |
+| Previous / next week (report) | none: text links "Previous week" / "Next week" |
 | Collapse queue | `SidebarSimple` |
 | Expand / collapse section | `CaretRight` (rotates 90° when open) |
 | Received | `CircleDashed` |
@@ -598,6 +625,10 @@ This is the specification of `web/app/globals.css` tokens, written as CSS for ex
   /* layers */
   --z-base: 0; --z-sticky: 10; --z-topbar: 20; --z-popover: 30; --z-scrim: 40;
   --z-dialog: 50; --z-toast: 60; --z-tooltip: 70; --z-skiplink: 80;
+
+  /* component sizes (section 8, D-24) */
+  --size-dialog-sm: 27.5rem; --size-dialog-md: 35rem; --size-drawer: 17.5rem;
+  --size-toast: 25rem; --size-aside: 17.5rem; --size-tooltip: 16rem; --size-chart: 12.5rem;
 
   /* motion durations (section 23) */
   --duration-fast: 120ms; --duration-base: 160ms; --duration-slow: 220ms; --duration-exit: 140ms;
@@ -732,7 +763,7 @@ Base layer rules to add with it: `body` uses `bg-canvas text-fg font-sans text-b
 
 - **>= 1024 px:** fixed left sidebar (`w-sidebar`, 224 px) on `canvas`, 1 px `line` on its right edge. Top: wordmark (links to /inbox). Then nav items (icon 20 + label, 36 px high, 8 px radius-md hover on `surface-hover-canvas`). Current item: `surface-selected` background, `fg-on-accent-subtle` text at weight 500, 2 px accent bar on the left, `aria-current="page"`. The Inbox item shows the count of tickets needing approval as plain tabular text on the right ("4"), with an accessible name like "Inbox, 4 need approval" (from `GET /tickets/summary`, `by_status.awaiting_approval`; see G-1). When `replies_failed + replies_stuck > 0`, a danger notice sits at the top of the queue: "2 replies could not be sent. Open a ticket to retry." (until a reply-status filter exists, G-4). Bottom: a divider, the display name (small, `fg-secondary`) and a "Sign out" ghost button with `SignOut` icon, spatially separated from the nav items.
 - **< 1024 px:** sticky top bar (`h-topbar`, 56 px, `surface`, bottom border) with a menu button (`List`, label "Menu"), the wordmark, and on ticket pages a back link. The menu opens a left drawer (280 px, max 85 vw) containing the same nav and sign-out; it is a modal dialog (focus trapped, Esc closes, focus returns to the menu button).
-- **Demo banner** (only when the deployment is in demo mode): a 32 px strip above everything, `neutral-bg` background, `fg-secondary` small text: "Public demo. Data is fictional and resets every day at 03:00 UTC. No emails are sent." It is not dismissible (it explains why data changes) and it is a plain region, not a live region.
+- **Demo banner** (only when the web server runs with `DEMO_MODE=true`, D-28): a 32 px strip above everything, `neutral-bg` background, `fg-secondary` small text: "Public demo. Data is fictional and resets every day at 03:00 UTC. No emails are sent." It is not dismissible (it explains why data changes) and it is a plain region, not a live region.
 - **Main** is `<main id="main">`; a "Skip to main content" link is the first focusable element. On queue routes a second skip link, "Skip to ticket", targets the detail pane.
 
 ### 12.2 Queue + detail (split pane)
@@ -844,7 +875,7 @@ Shown at the top of an awaiting-approval ticket, and in a collapsed "Why this ne
   - Money: "Money is involved. This reply cannot be sent without your decision."
   - Otherwise: "The AI could not send this reply on its own. Check it before it goes out."
 - **Reason groups**, in order Security, Money, Draft checks, Context. Each group: a group label with its icon in the tone color (`text-small` weight 600, e.g. "Money"), then a list of reasons: label (`text-body` weight 500) and explanation (`text-small`, `fg-secondary`). Labels and explanations come from the table in section 16.3. Groups with no reasons are omitted.
-- **Money facts row** (money group present and an order exists): order total, financial status, and any previous refunds, e.g. "Order #1042 · Paid · Total €84.00 · Refunded so far €0.00", tabular figures, from `order_snapshot`.
+- **Money facts band** (money group present and an order exists): order total, financial status, and any previous refunds, e.g. "Order #1042 · Paid · Total €84.00 · Refunded so far €0.00", tabular figures, from `order_snapshot`. Shown as a money-tinted band: `money-bg` fill, `money-fg` text (7.24:1), `radius-md`, 8/12 padding; the same band appears in the money dialog (D-28).
 - The slip is not interactive except an optional "Jump to draft" link on mobile.
 - It must read sensibly to a screen reader in order: heading, lead, groups as lists.
 
@@ -890,7 +921,7 @@ A single visually hidden `role="status"` (`aria-live="polite"`, `aria-atomic="tr
 
 ### 14.13 Tooltip
 
-Only for icon-only buttons, truncated text and shortcut hints. Appears on hover after 400 ms and immediately on keyboard focus; dismissible with Esc; never contains interactive content or information that exists nowhere else. `surface-inverse` fill, `fg-inverse` caption text, `radius-sm`, `shadow-popover`.
+Only for icon-only buttons, truncated text and shortcut hints. Appears on hover after 400 ms and immediately on keyboard focus; dismissible with Esc; never contains interactive content or information that exists nowhere else. `surface-inverse` fill, `fg-inverse` caption text, `radius-sm`, `shadow-popover`, max width `--size-tooltip` (256 px).
 
 ### 14.14 Notice (inline banner)
 
@@ -916,7 +947,7 @@ Used for: stats per model, reports list (>= 768 px), report sections (delivery, 
 - Header: `text-caption` weight 500, `fg-secondary`, sentence case, 1 px `line-strong` bottom border, `surface` background, sticky inside its scroll container.
 - Rows: 36 px (`h-row`; 44 px on coarse pointers), 1 px `line` dividers, no zebra striping. Numbers right-aligned and tabular; units in the header ("Cost (USD)", "p50 latency (ms)") rather than in every cell.
 - Clickable rows (reports list): the first cell holds the link; the row gets hover `surface-hover`; the link's focus outline is visible.
-- Sorting (only where it helps: the models table): the header is a button; `aria-sort` on the `th`; an arrow icon shows direction.
+- Sorting (only where it helps: the models table): the header is a button; `aria-sort` on the `th`; an `ArrowUp` / `ArrowDown` icon (14 px, `aria-hidden`) shows direction on the sorted column only.
 - Overflow: wrap the table in a scroll container (`overflow-x: auto`, `tabindex="0"`, `role="region"`, `aria-label` naming the table) with the first column sticky. Never let a table widen the page.
 - Missing values: "No data" (`fg-tertiary`), never blank or 0.
 
@@ -958,7 +989,7 @@ See 14.4. One primary button per view or dialog. Destructive confirmations use D
 | Dialog | Opens from | Title | Body | Buttons | Initial focus |
 |---|---|---|---|---|---|
 | Quick approve | `a` on a ticket without money reasons | "Approve and send this reply?" (or "Approve this reply?" for test tickets) | Recipient ("To: jane@example.com") and one line: "The reply is queued and sent by the outbox." / "Test ticket: nothing is emailed." | Cancel · **Approve and send** | Approve button, so `a` then Enter is a fast path |
-| Money approve | Primary button or `a` on a money ticket | "Approve a reply that involves money?" | The money reasons (labels and explanations), the money facts row (14.6), the instruction "Check that every amount and promise in the reply matches the order and the policy." If `draft_promises_money` is present: a required checkbox "I have checked the promise of money in this reply and it is intended." The confirm button is disabled (with the reason shown) until it is ticked. Optional note field "Note for the record (optional)". | Cancel · **Approve and send** (or "Send edited reply") | Dialog title (so Enter does not confirm by accident) |
+| Money approve | Primary button or `a` on a money ticket | "Approve a reply that involves money?" | The money reasons (labels and explanations), the money facts row (14.6), the instruction "Check that every amount and promise in the reply matches the order and the policy." If `draft_promises_money` is present: a required checkbox "I have checked the promise of money in this reply and it is intended." The confirm button is disabled (with the reason shown) until it is ticked. Optional note field "Note for the record (optional)" **only when approving the draft as is**. When sending an edited reply, the dialog has no note field: it shows the note already typed in the editor as read-only text ("Your note: …"), or nothing if it is empty; the note is changed in the editor (D-29). | Cancel · **Approve and send** (or "Send edited reply") | Dialog title (so Enter does not confirm by accident) |
 | Reject | "Reject…" or `r` | "Reject this draft?" | "No reply will be sent. If the customer still needs an answer, write to them from your mailbox." Textarea "Reason (optional)", helper "Saved with the ticket." | Cancel · **Reject draft** (danger) | Reason field |
 | Retry a stuck reply | "Retry sending" when `reply_status = sending` | "Retry a reply that may have been sent?" | "Sending started more than 15 minutes ago and never finished. The customer may already have this reply; retrying can send it twice." | Cancel · **Retry sending** | Cancel |
 | Discard edits | Leaving edit mode or the page with unsaved reply text | "Discard your edits?" | "Your changes to the reply will be lost." | Keep editing · **Discard** (danger) | Keep editing |
@@ -985,7 +1016,7 @@ Retrying a **failed** reply needs no dialog (nothing reached the customer).
 
 | API value | Label | Tone | Icon | Shown as |
 |---|---|---|---|---|
-| `none` | Not emailed | neutral | none | For non-email sources: "Test ticket: replies are never emailed." For rejected tickets: "No reply was sent." |
+| `none` | Not emailed | neutral | none | Non-email sources: "Test ticket: replies are never emailed." Rejected: "No reply was sent." Processing failed: "Nothing was sent: processing failed." Email ticket still undecided (awaiting approval): "Nothing is sent until a person approves the draft." (D-28) |
 | `pending` | Queued | neutral | `Clock` | "Queued for sending" |
 | `sending` | Sending | info | `PaperPlaneTilt` | "Sending since 14:05"; after 15 minutes from `reply_claimed_at`: attention tone, "Sending has not finished for 18 minutes" + "Retry sending…" |
 | `sent` | Sent | success | `CheckCircle` | "Sent 12 Dec, 14:06" |
@@ -1071,7 +1102,7 @@ Citations are the evidence for the draft. They are shown directly below the draf
 
 ## 19. Charts
 
-No chart library in v1 (D-10). Four chart kinds are hand-built as SVG components from tokens. If a library becomes necessary, it needs an ADR, and the rules below still apply.
+No chart library in v1 (D-10). The chart kinds are hand-built from tokens: vertical bars and the line chart as SVG (plot height `--size-chart`, 200 px); horizontal bars as HTML rows on the `grid-cols-hbar` grid (label, bar, value), so long labels such as approval reasons wrap naturally (D-26). Either way the chart is one `role="img"` element labelled by its title and summary, its inner elements are hidden from assistive tech, and the table view carries the data. If a library becomes necessary, it needs an ADR, and the rules below still apply.
 
 ### 19.1 Chart kinds
 
@@ -1135,15 +1166,15 @@ Errors state cause and recovery, and never blame the user.
 | API returns 503 (database unavailable) | Route `error.tsx` or section notice (danger): "Support Copilot can't reach its database right now. Your work is not lost." + "Try again" (calls `reset()` / refetches). |
 | API unreachable (network) | Same layout: "Can't reach the Support Copilot API. Check that the API is running, then try again." |
 | API rejects the dashboard's token (401), or the token is not configured | Same layout: "The dashboard is not allowed to call the API. Check DASHBOARD_API_TOKEN on both services." Shown to operators as a configuration problem, never as "sign in again". |
-| Ticket 404 | `not-found.tsx`: "There is no ticket with this id. It may have been removed by the daily demo reset." + "Back to inbox". |
+| Ticket 404 | `not-found.tsx`: "There is no ticket with this id. It may have been removed by the daily demo reset." + "Back to inbox". Known limitation (D-30): because `notFound()` inside the route's loading boundary does not stream a 404 in Next 16, the not-found content renders in place with HTTP 200. Acceptable for a signed-in dashboard, provided the page title is "Ticket not found · Support Copilot" and focus lands on its h1. Revisit when Next.js fixes it. |
 | Report 404 / not a Monday | "There is no report for the week of {date}." / "Weekly reports start on a Monday. Try {nearest Monday}." + "All reports". |
 | Decision 409 (already decided) | Inline danger notice above the decision bar: "This ticket was already decided by someone else. Reload to see their decision." + "Reload". The page then refetches. |
 | Decision 503 | Inline notice: "The decision could not be saved. Nothing was sent to the customer. Try again." The dialog stays open with the user's input intact. |
 | Retry 409 | Inline notice in the delivery section with the API's reason and a "Reload" action. |
 | Test email 422 | Field errors mapped to fields where possible; otherwise the error summary with the API's message. |
 | Test email 429 (spend cap reached) | Attention notice above the form, typed text kept: "The test form has reached its limit for now, so no ticket was created. Try again in about {Retry-After, rounded up to minutes} minutes." The submit button stays enabled. |
-| Session expired | Redirect to `/sign-in?next=…` with the notice "Your session ended. Sign in again to continue." Edited reply text survives in `sessionStorage`. |
-| Processing failed (`status = failed`) | Danger notice at the top of the ticket: "Processing failed: {error}." + "An operator can reprocess failed tickets with `process_pending --include-failed`." (No dashboard action yet; gap G-10.) |
+| Session expired | Redirect to `/sign-in?next=…` with the notice "Your session ended. Sign in again to continue." The notice appears only when the request carried a session cookie that was expired or invalid; a first visit without a cookie shows the plain sign-in form (D-27). Edited reply text survives in `sessionStorage`. |
+| Processing failed (`status = failed`) | Danger notice at the top of the ticket, title "Processing failed", body "{error}". For `n8n` and `test_form` tickets the notice has a "Reprocess ticket" button (`ArrowClockwise`, size sm, loading state) calling `POST /tickets/{id}/reprocess`; on success, toast "Ticket sent back to the agent. It is processed again in a few seconds." and the page returns to the processing state. After a reprocess: "Sent back to the agent by {reprocessed_by}, {reprocessed_at}". Errors appear inside the notice: 409 "This ticket cannot be reprocessed: {reason}.", 429 test-form cap (same copy as 20.3), 503 test form off / API restarting / database. For `demo` and `eval` tickets (not accepted by the API) the notice instead says an operator can reprocess them with `process_pending --include-failed` (D-25). |
 
 ### 20.4 Success
 
@@ -1175,7 +1206,7 @@ Errors state cause and recovery, and never blame the user.
 
 **States:**
 - Default; submitting (button loading); wrong password ("That password is not right. Check it with your team lead." on the password field, focus moves there, the name is kept); rate limited ("Too many attempts. Wait a minute and try again."); API unreachable (notice above the form); session expired (notice from 20.3).
-- **Demo mode:** an info notice inside the panel: "Demo access: use any name and the password {demo password}." with a copy button. (Requires the demo flag, gap G-6.)
+- **Demo mode:** an info notice inside the panel: "Demo access: use any name and the password {demo password}." with a copy button. Shown only when the web server runs with `DEMO_MODE=true`; the password shown is the real dashboard password, so `DEMO_MODE` is set only on the public demo deployment, never on a real store's (D-28).
 
 ### 21.2 `/inbox`
 
@@ -1230,7 +1261,7 @@ Actions: "Send a test email" (link) and "Dismiss".
 - Awaiting approval: everything + slip + decision bar.
 - Edit mode: as above, draft replaced by the editor.
 - Decided (approved, auto-approved, rejected): decision record instead of the slip, final reply, delivery state; for auto-approved (`decision_action = auto`, see 16.5), the record says "Auto-approved by the policy gate: every check passed and the reply was composed from verified facts."
-- Failed: failed notice (20.3), whatever data exists.
+- Failed: failed notice with "Reprocess ticket" for n8n and test-form tickets (20.3), whatever data exists.
 - Loading, not found, error: 20.1 and 20.3.
 - Decision conflict (409) and decision error (503): 20.3.
 
@@ -1252,7 +1283,7 @@ Actions: "Send a test email" (link) and "Dismiss".
 
 **Header:** h1 "Weekly reports", context "One report per week (Monday to Sunday, UTC), generated nightly."
 
-**Table** (>= 768 px): Week ("7–13 Dec 2026", link), State (badge: Partial = info "In progress", Open = attention "Open for late data", Complete = success "Complete"), Generated (absolute time), and a "Needs regenerating" neutral tag when `outdated`. Below 768 px the same as list rows.
+**Table** (>= 768 px): Week ("7–13 Dec 2026", link), State (badge: Partial = info "In progress", Open = attention "Open for late data", Complete = success "Complete"; derived in the list until the API sends it, G-14), Generated (absolute time), and a "Needs regenerating" neutral tag when `outdated`. Below 768 px the same as list rows.
 
 **States:** loading, empty (20.2), error.
 
@@ -1280,7 +1311,7 @@ Actions: "Send a test email" (link) and "Dismiss".
 
 **Header:** h1 "Send a test email", context "Creates a ticket that the agent handles like an incoming email. It processes it in a few seconds."
 
-**Notice (info, always visible):** "Nothing is emailed. Test tickets go through the full agent and approval flow, but their replies are never sent to the address you enter."
+**Notice (info, always visible):** title "Nothing is emailed", body "Test tickets go through the full agent and approval flow, but their replies are never sent to the address you enter." (D-28)
 
 **Examples:** "Start from an example" with secondary buttons that fill the form (they never submit): "Where is my order?", "Refund for a damaged item", "Return an item", "Prompt injection attempt". Example texts reuse seeded orders so the order lookup finds them; the frontend engineer takes them from `api/app/tickets/seed_demo.py`. Filling over typed text asks for confirmation.
 
@@ -1442,14 +1473,16 @@ What the dashboard needs that the committed API (as read on 2026-12-12) does not
 | G-3 | The auto-approve threshold (confidence meter tick, "below 85%" copy) | `AUTO_APPROVE_THRESHOLD` is server config only (default 0.85) | Expose in a small `GET /config` (also demo flag, report hour) or on the ticket | Hard-code 0.85 in one constant with a comment |
 | G-4 | `reply_status` (and `decision_action`) in list rows, to flag "Send failed" and "Approved with edits" in the queue | `TicketSummary` lacks both | Add both fields to `TicketSummary`; optionally a `reply_status` filter | Show them only on the ticket page |
 | G-5 | "Processing" view covering `received` and `processing` | One `status` value per request | Accept a repeated `status` parameter | Processing view shows `processing` only |
-| G-6 | Auth: operator sessions, display name, sign-out, sign-in rate limiting, demo-mode flag and demo password display | Being added on the API side: service token + `X-Copilot-Actor` (stored as `decided_by` and `reply_retried_by`). Sessions, password check and the demo flag live in the Next.js server. | Expose the demo flag and reset time to the web app as server config | Sign-in screen designed in 21.1; demo notice hidden without the flag |
+| G-6 | Auth: operator sessions, display name, sign-out, sign-in rate limiting, demo-mode flag and demo password display | Being added on the API side: service token + `X-Copilot-Actor` (stored as `decided_by` and `reply_retried_by`). Sessions, password check and the demo flag live in the Next.js server. **Demo flag resolved:** `DEMO_MODE=true` in the web server's environment (banner and sign-in demo access). | The reset time in the banner copy (03:00 UTC) must match the demo's reset job; make it configurable if the job changes | Sign-in screen designed in 21.1 |
 | G-7 | Test form signing and caps | Its own signed route `POST /webhooks/test-form` with its own secret (separate from n8n's `WEBHOOK_SECRET`, which the web server never holds); 429 with `Retry-After` at the test form's caps | The web server signs in a Server Action; the test form's secret stays server-side | 429 state in 20.3 |
 | G-8 | Which sentence of the draft relies on which policy chunk | Only a list of cited chunk ids | Optional later: sentence-level citation spans | Citations listed under the draft (section 18) |
 | G-9 | What exactly triggered a reason (the money phrase, the injection sentence, the unrecognised sentence) | Reason codes only | Optional later: `approval_reason_details` with short excerpts | Fixed explanations (16.3) |
-| G-10 | Reprocessing a failed ticket from the dashboard | CLI only (`process_pending --include-failed`) | `POST /tickets/{id}/reprocess` | Failed notice names the CLI command |
+| G-10 | Reprocessing a failed ticket from the dashboard | **Resolved:** `POST /tickets/{id}/reprocess` (202; n8n and test-form tickets; stores `reprocessed_by` / `reprocessed_at`; test-form runs count against its caps) | Done | "Reprocess ticket" in the failed notice (20.3); CLI wording only for demo and eval tickets |
 | G-11 | Order lookup outcome (`found`, `found_by_email`, `not_found`, `none_for_email`, `not_needed`) | Not on `Ticket`; inferable from `order_snapshot`, reasons and `tool_calls` | Add `order_lookup` to `Ticket` | Infer: snapshot → found; `order_not_found` reason → not found; otherwise "No order referenced" |
 | G-12 | Live updates | None | Optional later: SSE for ticket status | Polling (20.1) |
-| G-13 | Report summaries with headline numbers for the reports list | Summary has week, state, version only | Optional: add `tickets` to `WeeklyReportSummary` | List shows week, state and generated time |
+| G-13 | Report summaries with headline numbers for the reports list | Summary has week, completeness, version only | Optional: add `tickets` to `WeeklyReportSummary` | List shows week, state and generated time |
+| G-14 | Week state (partial / open / complete) in the reports list | `GET /reports/weekly` summaries have `is_complete` but no `state` (only the full report's `week.state` has it) | Add `state` (and `closes_at`) to `WeeklyReportSummary` | Derived in the web app: `is_complete` → Complete; otherwise Partial while the week has not ended (UTC), else Open. The detail page uses the real `week.state`. If the two disagree, the detail page wins. |
+| G-15 | Filtering the queue by source (for example hiding test or demo tickets) | No `source` filter on `GET /tickets` | Add `source` (repeatable) to `GET /tickets` | No source filter in v1; the source tag on each row identifies test tickets |
 
 **Dependencies the design implies (each needs an ADR under CLAUDE.md):** `@phosphor-icons/react` (icons). Nothing else: fonts come from `next/font` (part of Next.js), dialogs use native `<dialog>`, charts are hand-built SVG, markdown is offered as a download and shown raw (no markdown renderer).
 
@@ -1485,7 +1518,15 @@ Every resolved conflict between skill output, other skills, agents and repositor
 | D-22 | The test form posts to its own signed route `POST /webhooks/test-form` with its own secret | v1 said the test form signs with the n8n webhook secret through the same webhook (21.7, G-7) | Separate credential per caller: the web server never holds n8n's `WEBHOOK_SECRET`. Wording in 21.7 and G-7 corrected; the screen itself is unchanged. | API review via orchestrator; applied by ui-ux-architect |
 | D-23 | "Automatic" decisions are identified only by `decision_action = auto`, never by `decided_by` | v1's decision record mapped the label from `decided_by` ("for `auto`") | `decided_by` is operator-chosen text and must never make a human decision look automatic (or the reverse). 16.5 and 21.3 now key off `decision_action`. | API review via orchestrator; applied by ui-ux-architect |
 
-Agent conflicts raised so far: D-18 (Frontend Design), and D-21 to D-23 (API review corrections).
+| D-24 | **Accepted.** Component size variables (`--size-dialog-sm/-md`, `-drawer`, `-toast`, `-aside`, `-tooltip`, `-chart`), utilities `h-app`, `top-app`, `grid-cols-hbar`, `grid-cols-aside`, variants `short:` and `tall:` | Not in v1's token block; added in `web/app/globals.css` during the build | Every value matches a size the spec already named (or, for the tooltip and chart height, fills a gap), and centralising them follows "no one-off values". Recorded in sections 8 and 11. Future additions come here first. | frontend engineer via orchestrator; accepted by ui-ux-architect |
+| D-25 | **Accepted.** "Reprocess ticket" on failed n8n and test-form tickets; icons `ArrowUp`/`ArrowDown` for sort; text-only previous/next week links; Phosphor SSR import `@phosphor-icons/react/ssr` | v1 said there is no dashboard action for failed tickets (G-10), did not map sort icons, and named `dist/ssr` | The API now provides `POST /tickets/{id}/reprocess`, so G-10 is resolved and 20.3 specifies the action, its copy and its errors. No confirmation dialog: it re-runs one ticket's processing and sends nothing to the customer (a real model run costs a few cents; test-form runs stay under the form's caps). Icon map and import path updated in section 10. | frontend engineer via orchestrator; accepted by ui-ux-architect |
+| D-26 | **Accepted.** Horizontal bar charts are HTML rows inside one `role="img"` with a table view, not SVG | v1 said all charts are SVG | Same accessibility contract (one labelled image, table equivalent, text summary) with better text wrapping for long labels. Section 19 updated. | frontend engineer via orchestrator; accepted by ui-ux-architect |
+| D-27 | **Accepted.** The sign-in "Your session ended" notice shows only when an expired or invalid session cookie was present | v1 did not say what a first visit shows | A first-time visitor did not have a session, so the notice would be false. 20.3 updated. | frontend engineer via orchestrator; accepted by ui-ux-architect |
+| D-28 | **Accepted.** Money facts as a money-tinted band; "Waiting 2 h" on rows (already in 14.8, no change); delivery copy for undecided email tickets and failed processing; `DEMO_MODE` web flag for the banner and demo access on sign-in; test-form notice titled "Nothing is emailed" | Small presentational and copy additions beyond v1 | All use existing tokens and pass contrast (money-fg on money-bg 7.24:1). Sections 12.1, 14.6, 16.2, 21.1 and 21.7 updated. Condition: `DEMO_MODE` exposes the real dashboard password on the sign-in page, so it is set only on the public demo deployment. | frontend engineer via orchestrator; accepted by ui-ux-architect |
+| D-29 | **Rejected.** In edit + money mode, appending the money dialog's note to the editor's note | Two separate "note" fields for one decision, silently joined | One decision, one note: two fields invite duplicate or contradictory text, and the joined text can exceed the API's 2,000-character note limit after each field passed its own check. **Frontend change:** when the money dialog confirms an edited reply, hide its note field and show the editor's note read-only ("Your note: …", nothing when empty); send only the editor's note. Approving the draft as is keeps the dialog's note field. Spec in 15.6. | ui-ux-architect (frontend engineer's departure via orchestrator) |
+| D-30 | **Accepted with a fix.** Ticket not found renders in place with HTTP 200 | v1 assumed a real 404 from `not-found.tsx` | A Next 16 streaming limitation; the status code does not matter to a signed-in operator, the content and copy are the same. **Frontend change:** `generateMetadata` must return the title "Ticket not found" when the API answers 404 (it currently returns "Ticket" for every failed load, which is right only for other errors), and focus must land on the not-found h1 after navigation (22.2). Revisit when Next.js fixes it. | frontend engineer via orchestrator; accepted by ui-ux-architect |
+
+Agent conflicts raised so far: D-18 (Frontend Design), D-21 to D-23 (API review corrections), D-24 to D-30 (frontend build departures).
 
 ---
 
@@ -1495,3 +1536,4 @@ Agent conflicts raised so far: D-18 (Frontend Design), and D-21 to D-23 (API rev
 |---|---|---|
 | 2026-12-12 | v1 created with UI/UX Pro Max before any screen was built. | ui-ux-architect |
 | 2026-12-12 | API review corrections on top of a994705: sign-in name 1 to 80 characters with reserved-name errors (D-21); test form's own route and secret (D-22); automatic decisions from `decision_action` only (D-23). | ui-ux-architect |
+| 2026-12-12 | Frontend build departures decided (built at 384671f): accepted D-24 to D-28 and D-30 (with a title fix), rejected D-29 (one note per decision). G-6 demo flag and G-10 resolved; G-14 (report state) and G-15 (source filter) added. | ui-ux-architect |
