@@ -12,7 +12,9 @@
       "!next-env.d.ts",
       "!playwright-report",
       "!test-results",
-      "!pnpm-lock.yaml"
+      "!pnpm-lock.yaml",
+      "!tests/e2e/.auth",
+      "!**/*.md"
     ]
   },
   "formatter": {
