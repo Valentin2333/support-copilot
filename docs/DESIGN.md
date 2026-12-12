@@ -763,7 +763,7 @@ Base layer rules to add with it: `body` uses `bg-canvas text-fg font-sans text-b
 
 ### 12.1 App shell
 
-- **>= 1024 px:** fixed left sidebar (`w-sidebar`, 224 px) on `canvas`, 1 px `line` on its right edge. Top: wordmark (links to /inbox). Then nav items (icon 20 + label, 36 px high, 8 px radius-md hover on `surface-hover-canvas`). Current item: `surface-selected` background, `fg-on-accent-subtle` text at weight 500, 2 px accent bar on the left, `aria-current="page"`. The Inbox item shows the count of tickets needing approval as plain tabular text on the right ("4"), with an accessible name like "Inbox, 4 need approval" (from `GET /tickets/summary`, `by_status.awaiting_approval`; see G-1). When `replies_failed + replies_stuck > 0`, a one-line danger notice sits at the top of the queue (D-38): "{n} replies could not be sent. Their tickets are marked “Send failed” in the queue." with the link "Show all tickets" (`view=all`). Rows show the "Send failed" badge from `reply_status` (now on list rows). When a reply-status filter exists (G-4), the link goes to that filter instead. Bottom: a divider, the display name (small, `fg-secondary`) and a "Sign out" ghost button with `SignOut` icon, spatially separated from the nav items.
+- **>= 1024 px:** fixed left sidebar (`w-sidebar`, 224 px) on `canvas`, 1 px `line` on its right edge. Top: wordmark (links to /inbox). Then nav items (icon 20 + label, 36 px high, 8 px radius-md hover on `surface-hover-canvas`). Current item: `surface-selected` background, `fg-on-accent-subtle` text at weight 500, 2 px accent bar on the left, `aria-current="page"`. The Inbox item shows the count of tickets needing approval as plain tabular text on the right ("4"), with an accessible name like "Inbox, 4 need approval" (from `GET /tickets/summary`, `by_status.awaiting_approval`; see G-1). When `replies_failed + replies_stuck > 0`, a one-line compact danger notice (14.14) sits at the top of the queue (D-38, D-45). Visible text: "{n} replies not sent." followed by the underlined link "Show all tickets" (`view=all`); singular "1 reply not sent." The rest of the sentence is visually hidden but read by screen readers: " Their tickets are marked “Send failed” in the queue." In the All view the link is omitted and the visible text is "{n} replies not sent. Look for “Send failed”." It must fit one line in the 384 px queue; if it ever does not, the text wraps (never truncates). Rows show the "Send failed" badge from `reply_status` (now on list rows). When a reply-status filter exists (G-4), the link goes to that filter instead. Bottom: a divider, the display name (small, `fg-secondary`) and a "Sign out" ghost button with `SignOut` icon, spatially separated from the nav items.
 - **< 1024 px:** sticky top bar (`h-topbar`, 56 px, `surface`, bottom border) with a menu button (`List`, label "Menu"), the wordmark, and on ticket pages a back link. The menu opens a left drawer (280 px, max 85 vw) containing the same nav and sign-out; it is a modal dialog (focus trapped, Esc closes, focus returns to the menu button).
 - **Demo banner** (only when the web server runs with `DEMO_MODE=true`, D-28): a 32 px strip above everything, `neutral-bg` background, `fg-secondary` small text: "Public demo. Data is fictional and resets every day at 03:00 UTC. No emails are sent." It is not dismissible (it explains why data changes) and it is a plain region, not a live region.
 - **Main** is `<main id="main">`; a "Skip to main content" link is the first focusable element. On queue routes a second skip link, "Skip to ticket", targets the detail pane.
@@ -853,7 +853,7 @@ The compact form of an approval-reason group shown in queue rows: "Money" (`mone
 | Ghost | transparent (hover `surface-hover` or `surface-hover-canvas`) | `fg-secondary` | none | Toolbar and low-emphasis actions |
 | Danger | `danger-solid` (hover `danger-solid-hover`) | `fg-inverse` | none | Confirming a destructive action inside a dialog only |
 | Danger secondary | `surface` | `danger-fg` | `line-control` | "Reject" in the decision bar |
-| Link | none | `fg-accent`, underline on hover and always inside prose | none | Navigation inside text |
+| Link | none | `fg-accent`, **always underlined** (1 px, `underline-offset: 2px`; hover thickens to 2 px) | none | Any text link: inside sentences, notices, helper text, empty states, error summaries, table cells, standalone text links (D-44) |
 
 - **Sizes:** sm 28 px (`h-control-sm`, text-small), md 32 px (default), lg 40 px (sign-in, mobile decision bar). On coarse pointers all sizes are at least 44 px high.
 - Text: body weight 500, sentence case, a verb ("Approve and send", not "OK"). Icon (16) before the label only when it helps recognition.
@@ -900,7 +900,9 @@ A link (`<a>`) inside a list item; the whole row is the target.
 
 - **Line 1:** customer name (or email if no name), weight 500, truncates; on the right, relative time (`text-caption`, `fg-tertiary`, `<time datetime>` with the absolute time in `title`). In the Needs approval view the time reads "Waiting 2 h" (since `received_at`).
 - **Line 2:** subject, `text-small`, `fg-secondary`, one line, truncates.
-- **Line 3:** status badge (omitted in single-status views where it is redundant, except Failed), risk tags, category text (caption, `fg-tertiary`, e.g. "Refund"), confidence (caption, tabular, "72%"; low band adds the word "Low" in `attention-fg`), order number in mono ("#1042"), "Send failed" badge when the reply failed (needs gap G-4).
+- **Line 3** (one line, D-46), in this order: status badge (omitted in single-status views where it is redundant, except Failed), risk tags, "Send failed" badge when the reply failed, then the text metadata: order number in mono ("#1042"), confidence (caption, tabular, "72%"; low band adds the word "Low" in `attention-fg`), category text last (caption, `fg-tertiary`, e.g. "Refund").
+  - Overflow: badges and the order number never shrink; confidence never shrinks; the **category text truncates first** with an ellipsis (`min-width: 0`, `truncate`), and its full value stays in the row's accessible name and on the ticket. If it would shrink below about 4 characters, it is hidden instead of showing "R…".
+  - Only if the badges alone are wider than the row (four badges in a narrow queue) does line 3 wrap, and then the badges wrap as whole badges (chip-collection-reflow), never clipped.
 - Padding 12/16, 1 px bottom `line`. Hover `surface-hover`. Selected: `surface-selected` + 2 px accent left bar + `aria-current="page"`. Focus: outline (inset by 2 px so it is not clipped by the scroll container).
 - Accessible name is the visible text in order; risk tags are part of it ("Money").
 
@@ -928,6 +930,8 @@ Only for icon-only buttons, truncated text and shortcut hints. Appears on hover 
 ### 14.14 Notice (inline banner)
 
 Page- or section-level message: `{tone}-bg`, 1 px `{tone}-line` border, 4 px left rule in `{tone}-icon`, icon + title (weight 600) + one or two sentences + optional action. Used for: test-ticket explanation, "policy changed since draft", outdated report, processing failed, demo access on sign-in.
+
+**Compact variant** (D-45), for one-line status messages in narrow columns (the failed-replies notice in the queue): no title, 16 px icon, `text-small`, padding 6/12 (`py-1.5 px-3`), 1 px `{tone}-line` border, `radius-md`, no 4 px rule. One sentence plus at most one underlined link on the same line. Target height 32 px.
 
 ### 14.15 Segmented control
 
@@ -958,6 +962,7 @@ Used for: stats per model, reports list (>= 768 px), report sections (delivery, 
 - **View:** segmented link row ("Needs approval", "All", "Processing", "Auto-approved", "Approved", "Rejected", "Failed") with `aria-current="page"` on the active one. Below 768 px: a native `<select>` labelled "View". Changing the view updates the URL and resets the list scroll.
 - **Category:** native `<select>` labelled "Category" with "All categories" plus the six categories (labels from 16.4).
 - **Search:** `type="search"`, label "Search subject or email" (visible label at >= 768 px, visually hidden with a `MagnifyingGlass` icon below that), max 200 characters, updates after 300 ms of no typing or on Enter, shortcut `/`.
+- **Layout in the queue column at >= 1280 px (D-45):** search and category sit on **one row**, each taking half the width (`basis-1/2`, 8 px gap), with visible labels above them: "Search" (the input's accessible name stays "Search subject or email": the visible word starts the name, so label-in-name holds; placeholder "Subject or email") and "Category". The selected category value must stay fully readable at 172 px ("Product question" is the longest). At 768 to 1279 px the existing full-width layout stays.
 - **Active filter summary** under the controls when anything besides the default view is set: "Showing 12 tickets · Refund · “mug”" plus a "Clear filters" link button. The count reflects loaded items ("Showing 25 so far") until the last page is reached.
 - **Pagination:** cursor based. A "Load more" secondary button at the end of the list; after loading, focus stays on the button (or moves to the first new row when activated by keyboard) and the status region says "25 more tickets loaded".
 - **New tickets** (from polling) never reorder the list under the cursor: a "3 new tickets · Show" button appears at the top of the list.
@@ -973,6 +978,19 @@ Used for: stats per model, reports list (>= 768 px), report sections (delivery, 
 - **Submit:** the submit button shows the loading state; the whole form is not disabled (users can still read it). Double submit is prevented.
 - **Autofill and paste:** never blocked. Use the right `type`, `autocomplete` and `inputmode`.
 - **Unsaved changes:** the reply editor and the test form warn before leaving with unsaved text (in-app navigation: a confirm dialog; tab close: `beforeunload`). The reply editor also keeps a draft in `sessionStorage` per ticket.
+
+### 15.3a Links (D-44)
+
+WCAG 1.4.1: a link must not be told apart from the text around it by color alone. Rule: **every link styled as text is underlined at rest**, not only on hover (1 px underline, `underline-offset: 2px`, `fg-accent`; hover and focus keep the underline and thicken it to 2 px; the focus outline still applies). This covers links in sentences and notices ("Show all tickets"), helper text, empty states, error summary items, toasts, table cells (report weeks, failed ticket ids), and standalone text links such as "Previous week" / "Next week".
+
+Links that may stay un-underlined, because their container already says "this is navigation" and they never sit inside running text:
+- sidebar and drawer navigation items, and the wordmark;
+- queue rows (the whole row is the link);
+- view tabs and other segmented links (14.15);
+- button-styled links (`ButtonLink`, any 14.4 variant other than Link);
+- back links that start with an `ArrowLeft` icon at the top of a page ("Inbox", "All reports").
+
+Anything else that looks like a link gets the underline. A shared `linkClasses` (or equivalent) therefore includes the underline by default; an un-underlined variant may be used only in the contexts above.
 
 ### 15.4 Buttons
 
@@ -1563,7 +1581,11 @@ Every resolved conflict between skill output, other skills, agents and repositor
 | D-42 | **Confirmed.** Chart panel titles stay `text-heading` even as h3 | D-36 could be read as "every h3 is 14 px" | D-36 covers sub-headings inside a panel's content; a panel's own title is a panel title (7.2). Clarified in 7.3. | frontend engineer via orchestrator; confirmed by ui-ux-architect |
 | D-43 | **Accepted.** "AI-generated" tag on the reply only when the shown text is the unchanged AI draft | v1 tagged the "AI draft" heading only; D-32 added outcome headings without saying where the tag goes | Labels AI text truthfully (skill `ux` "AI disclaimer"): untagged edited replies are a person's, auto-composed replies are code's. Spec in 16.5. | frontend engineer via orchestrator; accepted by ui-ux-architect |
 
-Agent conflicts raised so far: D-18 (Frontend Design), D-21 to D-23 (API review corrections), D-24 to D-30 (frontend build departures), D-31 to D-39 (design review, 6f3c397), D-40 to D-43 (frontend questions after b504dcc).
+| D-44 | Every text-styled link is underlined at rest; un-underlined only for nav items, wordmark, queue rows, segmented links, button-styled links and icon back links | Review round 2 N1: "Show all tickets" inside a notice sentence was distinguished by color only (axe `link-in-text-block`, WCAG 1.4.1); v1's 14.4 said "underline on hover and always inside prose", which left notices and table cells ambiguous | Underline by default is simpler to enforce than "inside prose" (section 15.3a). **Frontend change:** add `underline underline-offset-2` to the default link style (hover `decoration-2`); keep an un-underlined variant only for the listed contexts; check every `linkClasses` use. | design reviewer via orchestrator; decided by ui-ux-architect |
+| D-45 | Failed-replies notice shortened to one visible line ("{n} replies not sent." + "Show all tickets", rest of the sentence visually hidden) in a new compact notice variant; search and category share one row at >= 1280 px | Review round 2 N2: the D-38 sentence wrapped to three lines in the 384/420 px queue and the first row started at y≈611 at 1440 | Keeps the first ticket high in the agent's main view without losing the screen-reader explanation. Spec in 12.1, 14.14, 15.2. **Frontend change.** | design reviewer via orchestrator; decided by ui-ux-architect |
+| D-46 | Queue row line 3 stays one line: badges, order number, confidence, then category, which truncates first | Review round 2 N3: with three badges the order number wrapped to its own line | Order number is evidence and must stay visible; category is also shown on the ticket. Badges wrap whole only as a last resort. Spec in 14.8. **Frontend change.** | design reviewer via orchestrator; decided by ui-ux-architect |
+
+Agent conflicts raised so far: D-18 (Frontend Design), D-21 to D-23 (API review corrections), D-24 to D-30 (frontend build departures), D-31 to D-39 (design review, 6f3c397), D-40 to D-43 (frontend questions after b504dcc), D-44 to D-46 (design review round 2, adbb861).
 
 ---
 
@@ -1576,3 +1598,4 @@ Agent conflicts raised so far: D-18 (Frontend Design), D-21 to D-23 (API review 
 | 2026-12-12 | Frontend build departures decided (built at 384671f): accepted D-24 to D-28 and D-30 (with a title fix), rejected D-29 (one note per decision). G-6 demo flag and G-10 resolved; G-14 (report state) and G-15 (source filter) added. | ui-ux-architect |
 | 2026-12-12 | Spec changes from the design review (6f3c397): D-31 to D-39 (live "now" counts, reply headings by outcome, line totals, stuck-processing notice, key hints on fine pointers only, h3 size, validation timing, notices, focus on script targets); clarified reason order within groups, horizontal bar baseline, empty delivery copy. G-2 and G-5 resolved, G-4 partly. | ui-ux-architect |
 | 2026-12-12 | Frontend questions after b504dcc: D-40 hidden strip headings accepted, D-41 `keys:` variant recorded, D-42 panel titles stay `text-heading`, D-43 AI-generated tag rule. No code changes required. | ui-ux-architect |
+| 2026-12-12 | Review round 2 (adbb861): D-44 links always underlined (new 15.3a), D-45 one-line failed-replies notice + compact notice variant + one-row search/category at >= 1280 px, D-46 queue row line 3 overflow order. | ui-ux-architect |
