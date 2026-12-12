@@ -4,8 +4,9 @@
 - **Date:** 2026-12-12
 - **Branch:** `feat/dashboard`
 - **Standard:** `docs/DESIGN.md` v1 including decisions D-1 to D-30.
-- **Stage:** 4 (initial visual review) and 5 (Impeccable audit). Screenshots in `docs/screenshots/before/`.
-- **Result:** 0 critical, 2 major, 16 minor, 9 optional. Changes requested (verdict at the end).
+- **Stage:** 4 (initial visual review) and 5 (Impeccable audit), screenshots in `docs/screenshots/before/`; then 7 (final review, round 2 at the end of this file), screenshots in `docs/screenshots/after/`.
+- **Round 1 result (commit `5912f0b`):** 0 critical, 2 major, 16 minor, 9 optional.
+- **Round 2 result (commit `0904b79`):** see section 10. The only verdict line is at the end of the file.
 
 DEGRADED: single-context (delegated run). Impeccable's critique normally runs its design review and its detector pass as two isolated sub-agents. I ran both in this one context because I am already a delegated sub-agent and a second agent would have changed the same shared database. To keep the design judgement independent of the detector, I wrote every finding from the browser before I read any detector output.
 
@@ -346,6 +347,151 @@ None.
 
 The minor findings should be fixed or recorded as accepted in DESIGN.md section 27. m1, m3, m4 and m5 are the ones most worth fixing before a public demo.
 
-Reviewed commit: 5912f0b74ef5bbe450d44f08fb87663dbba77f75
+Round 1 reviewed commit `5912f0b74ef5bbe450d44f08fb87663dbba77f75`; round 1 verdict: changes requested (superseded by round 2 below).
+
+---
+
+## 10. Round 2: final review (Stage 7)
+
+- **Commit reviewed:** `0904b7936ddda13d77120d1bdda6d70538d908cf` (fixes in `b504dcc`, spec decisions D-31 to D-43 in `docs/DESIGN.md`). The working tree was clean apart from the new `docs/screenshots/after/` folder; the production build was made from this commit and `web/` has no changes after it.
+- **Standard:** `docs/DESIGN.md` including D-31 to D-43. D-37 (no blur validation before the first submit), D-40 (visually hidden KPI strip headings) and D-43 (the "AI-generated" tag rule) are judged as written, not against round 1's suggestions.
+- **Impeccable playbooks used:** setup (`impeccable context`; no PRODUCT.md, DESIGN.md as the authority), Operate mode, `critique` with `critique-rubric.md` (heuristics re-scored), `audit` (five dimensions, axe, detector), `adapt` (320, 375, 768, 1280, 1440, 812x375, coarse and fine pointers), `harden` (API down, 429, form turned off, decision while the API is down, stuck and failed replies, long text) and `craft-floor.md` as the bar. `polish` was not run: the reviewer fixes nothing.
+- **DEGRADED: single-context (delegated run)**, as in round 1. I judged the running app first and read the detector output afterwards.
+- **Setup:** API (`LLM_MOCK=true`, throwaway secrets in the shell only) on 127.0.0.1:8100 after `app.migrate`, `app.rag.ingest` and `seed_demo --extra 60` (nothing new to create); production dashboard (`pnpm build`, `pnpm start`) on 127.0.0.1:3300; the existing database container. The run was interrupted once by a session restart; I restarted the same build and the API and continued. Screenshots taken before the restart come from the same build of the same commit.
+- **Test data:** 12 new tickets through the signed n8n webhook and the test form (money refund, unknown order, 80-line email with a 98-character address and a long URL, prompt injection, product question without an order, non-English, long reply, three delivery tickets, a failed one, a test-form one), plus fresh money and non-money tickets for the dialog and API-down checks. As in round 1, some states were set in the database: `draft_promises_money` on the money tickets, a lengthened draft, one ticket set to `failed` with an error ending in a full stop (to test o1), and one reply's claim moved back 20 minutes (stuck). Draining the outbox also marked older approved replies as failed, so the failed-replies count rises from 12 to 17 across the screenshots.
+- **Screenshots:** `docs/screenshots/after/`, 124 PNGs, 14.7 MB. All 122 file names from `before/` exist in `after/` (every screen at 375, 768, 1280 and 1440, plus the same states), so the folders pair up by name. Two new files: `new-failed-notice-link-not-underlined-1440.png` (N1) and `inbox-all-send-failed-row-1440.png` (D-38 badge). The files keep their round-1 names even where the bug is gone (for example `bug-document-scroll-after-wheel-1440.png` and `bug-category-select-collapsed-1440.png` now show the fixed state).
+
+### 10.1 Status of round 1 findings
+
+| # | Finding | Status | Evidence (all in `docs/screenshots/after/`) |
+|---|---|---|---|
+| M1 | Document scrolls at 1280 px and wider | **Fixed** | `document.documentElement.scrollHeight` equals the viewport (800/800 at 1280, 900/900 at 1440) on 9 ticket types (with order, long email, edited, sent, stuck, test form, auto-approved, received, failed) and on `/inbox` and `/inbox?view=all`. A mouse-wheel turn over the sidebar leaves `scrollY` at 0 everywhere (`bug-document-scroll-after-wheel-1440.png`). Viewport shots are exactly 1280x800 and 1440x900 (`ticket-awaiting-money-1280.png`, `-1440.png`), and the money dialog opens over an unshifted shell (`dialog-money-approve-unchecked-1440.png`). |
+| M2 | Category select collapsed, no visible label | **Fixed** | Visible "Category" label and a full-width select (387x32 px) showing "All categories" or "Refund" (`inbox-1440.png`, `inbox-768.png`, `bug-category-select-collapsed-1440.png`). |
+| m1 | Grey KPI filler cells | **Fixed** | Empty cells are `surface` white on Stats, the report and the stats skeleton (`stats-1440.png`, `report-week-1440.png`, `loading-stats-1440.png`). |
+| m2 | Search has no visible label | **Fixed** | Visible label "Search subject or email" and the full placeholder at 768 px and wider (`inbox-768.png`, `inbox-1440.png`). |
+| m3 | Lost first submit on the test form | **Fixed (D-37)** | Typing "not-an-email" and clicking "Create test ticket" submits: the error summary lists both errors (email and empty message) and takes focus; the button did not move under the pointer (`test-email-validation-errors-1440.png`, `-375.png`). |
+| m4 | "Final reply" on rejected drafts, "(edited)" on auto-approved | **Fixed (D-32, D-43)** | Headings read from the DOM: awaiting "AI draft" + tag; approved as drafted "Final reply" + "Approved as drafted." + tag; edited "Final reply (edited)" + "Edited by Mira Reviewer before sending." + "Show original AI draft", no tag; auto-approved "Final reply" + "Composed automatically from verified order or FAQ facts; the AI draft was not used." + "Show AI draft", no tag; rejected "Rejected draft" + "Not sent." + tag; failed "AI draft (not sent)". (`ticket-rejected-1440.png`, `ticket-auto-approved-1440.png`, `ticket-approved-edited-1440.png`.) |
+| m5 | Ambiguous unit price | **Fixed (D-33)** | "4 × Stoneware Mug, Moss Glaze · €96.00 / €24.00 each"; quantity 1 shows only the line total (`ticket-awaiting-money-768.png`). |
+| m6 | 282 vs 354 needs-approval counts | **Fixed (D-31)** | Stats "Needs approval now 382 · 310 of them received in the last 7 days" while the Inbox badge shows 382 in the same session (`stats-1440.png`). Strip headings "Tickets and decisions · last 7 days" and "AI cost and reliability · last 7 days" exist as hidden h2s (D-40). |
+| m7 | Bars not on a common baseline | **Fixed** | All bars start at the same x in every list (`stats-1440.png`, `report-week-1440.png`). |
+| m8 | Collapsed email cuts a line in half | **Fixed** | The clamp ends on a whole line with an ellipsis, "Show full email" right below (`ticket-long-email-body-1440.png`). |
+| m9 | Skeleton spacing | **Fixed** | Gaps between label and body bars and between sections (`ticket-processing-1440.png`, `loading-stats-1440.png`, `loading-ticket-1440.png`, `loading-ticket-375.png`). |
+| m10 | Processing notice never escalates | **Fixed (D-34)** | Attention notice "Taking longer than usual · The agent has not finished after 1 h 19 min. It may not be running. An operator can process waiting tickets with `process_pending`." (`ticket-processing-1440.png`). The slower 30 s polling was not measured. |
+| m11 | No way to find failed replies | **Fixed as specified (D-38), with N1 and N2 below** | Notice "{n} replies could not be sent. Their tickets are marked “Send failed” in the queue. Show all tickets" linking to `/inbox?view=all`; the link is hidden when the All view is already shown; rows carry a "Send failed" badge (`inbox-all-send-failed-row-1440.png`). Finding 15+ failed rows among 1,000+ tickets still means scrolling and Load more until the API filter in G-4 exists. |
+| m12 | Category summary contradicts the chart | **Fixed** | "Most common: Refund (371 tickets). 99 tickets not classified." (`stats-1440.png`). |
+| m13 | h3 smaller than body | **Fixed (D-36, D-42)** | "Shipments" is 14 px / 600; chart panel titles stay 16 px. |
+| m14 | Key caps on touch phones | **Fixed (D-35, D-41)** | Visible `kbd` in the decision bar: 0 at 375 (coarse), 0 at 768 (fine), 5 at 1280 and 1440 (fine), 0 at 1440 with a coarse pointer. |
+| m15 | Notices push the queue below the fold at 375 | **Fixed** | The orientation notice starts collapsed to its heading; the first ticket starts at y=467 of 812 (was about 690) (`inbox-375.png`). |
+| m16 | axe `region` and `landmark-unique` | **Fixed** | Neither rule fires in any of the 45 round-2 scans. |
+| o1 | Double full stop | **Fixed** | "…No draft was written." then the next sentence (`ticket-processing-failed-1440.png`). |
+| o2 | Reserved-name copy | **Fixed** | Matches DESIGN.md 21.1 word for word (`sign-in-error-reserved-name-375.png`). |
+| o3 | "Try again" icon inconsistent | **Fixed** | Both notices show `ArrowClockwise` (`error-api-down-ticket-1440.png`). |
+| o4 | `pl-9` | **Fixed** | No `pl-9` left in `web/`. |
+| o5 | Reason order within a group | **Fixed** | Security: Possible prompt injection, Credentials mentioned, Order belongs to another email; Money and Draft checks also follow the 16.3 row order (ARIA snapshot of the slip; `ticket-security-1440.png`). |
+| o6 | Focus ring on dialog titles | **Fixed (D-39)** | Ticket h1, money-dialog and shortcuts-dialog titles take focus with no outline; every tab-order control keeps the 2 px petrol ring; the error summary keeps its border (`dialog-keyboard-shortcuts-1440.png`, `focus-primary-button-in-dialog-1440.png`). |
+| o7 | Ctrl/Cmd+Enter missing from the list | **Fixed** | Last row of the shortcuts table: "Ctrl + Enter · Reply editor, dialogs, test form · Submit (Cmd + Enter on a Mac)". At 900 px it sits just below the fold of the dialog's own scroll area. |
+| o8 | "Sent no data" delivery copy | **Fixed** | "No replies were emailed this week." (`report-week-1440.png`). |
+| o9 | Name helper missing the limit | **Fixed** | "Shown on the decisions you make. Up to 80 characters." (`sign-in-1440.png`). |
+
+**Summary:** 2 of 2 major, 16 of 16 minor and 9 of 9 optional findings are fixed (m11 as specified, with the G-4 limit noted).
+
+### 10.2 New findings
+
+**N1 (major). The "Show all tickets" link in the failed-replies notice is told apart from the sentence by colour alone**
+- **Screen and viewport:** every queue screen (`/inbox`, every `/tickets/[id]` at 1280 px and wider, the mobile inbox and the drawer route), all widths. 18 of 45 axe scans.
+- **Evidence:** axe `link-in-text-block`, impact **serious**: "The link has insufficient color contrast of 1.11:1 with the surrounding text (minimum 3:1; link `#0e5762`, text `#4a4843`) … no styling (such as underline) to distinguish it". Computed style: `text-decoration-line: none`; the underline appears only on hover. `new-failed-notice-link-not-underlined-1440.png`, `inbox-1440.png`.
+- **Cause:** `web/components/queue/queue-pane.tsx`, `DeliveryNotice`: the link sits inside the notice's sentence but uses `linkClasses` (`hover:underline`).
+- **Why major:** it fails WCAG 1.4.1 Use of Color (level A; failure technique F73), which my severity scale counts as major, and it breaks DESIGN.md 14.4 ("underline on hover and always inside prose"). It is new in this commit (the round-1 notice had no link).
+- **Fix:** give links inside notice or body text a permanent underline (for example an inline-prose variant of `linkClasses` with `underline underline-offset-2`), and add an axe or unit check for it. Check other inline links that use `linkClasses` inside sentences at the same time.
+
+**N2 (minor). The top of the queue is taller at desktop widths, so fewer tickets show**
+- **Screen and viewport:** `/inbox` and the queue beside `/tickets/[id]`, 1280 and 1440.
+- **Evidence:** at 1440x900 the first ticket row starts at y=611 with the orientation notice and the failed-replies notice (round 1: about 480), and at y=388 once the orientation notice is dismissed. About three rows are visible instead of four and a half (`ticket-awaiting-money-1440.png` against `before/ticket-awaiting-money-1440.png`). The failed-replies notice takes three lines in the 420 px queue, while D-38 specifies a one-line notice (`new-failed-notice-link-not-underlined-1440.png`).
+- **Why minor:** nothing is hidden or broken and the orientation notice can be dismissed, but the queue is the agent's main view (DESIGN.md 3.1, 12.2).
+- **Fix (architect's call):** shorten the notice at 768 px and wider so it fits one line (for example "{n} replies not sent · Show all tickets", keeping the full sentence for screen readers), and consider putting search and category on one row at 1280 px and wider with labels above each, which keeps M2 and m2 fixed while saving about 60 px.
+
+**N3 (optional). Row metadata wraps on rows with three badges**
+- **Evidence:** "Approved · Money · Send failed · Refund · 75%" pushes "#1047" to its own line in the 420 px queue (`inbox-all-send-failed-row-1440.png`).
+- **Fix:** let the order number drop first, or allow the badge line to truncate the secondary metadata, so rows keep one height.
+
+### 10.3 Accessibility results (round 2)
+
+**axe-core 4.14.1** (WCAG 2.0, 2.1 and 2.2 A and AA, plus best practice), 45 scans: 20 screens and states at 1440 and at 375 (inbox, All view, empty search, awaiting money, long email, approved, rejected, stuck sending, send failed, auto-approved, edited, non-English, ticket not found, processing, failed, stats, reports, report week, test email, page not found), the money dialog at both widths, the mobile drawer, and sign-in with and without errors.
+- **Critical:** 0.
+- **Serious:** 1 rule, `link-in-text-block`, on 18 scans: N1. Colour contrast passes everywhere else.
+- **Moderate and minor:** 0 (m16 is fixed).
+
+**Keyboard and interaction checks (re-run on this commit):**
+- **Tab order** from "Skip to main content" through the wordmark, navigation, "Sign out", "Skip to ticket" and the queue controls; 2 px ring with a 2 px offset (−2 px on queue rows).
+- **Shortcuts:** `j`/`j`/`k` move through tickets and focus the selected row; `/` focuses search; `?` opens the list (focus on its title, no ring, D-39). With single-key shortcuts off, `j`, `a` and `?` do nothing; on again, `j` navigates. A `j` typed in the search field is typed, not used as a shortcut.
+- **Money dialog:** initial focus on the title; "Approve and send" disabled with "Tick the check above to continue."; Esc returns focus to the ticket h1 and Cancel leaves the ticket `awaiting_approval` (checked through the API); checkbox, note and approve give `approved` and a toast, focus on "Next ticket needing approval".
+- **Quick approve** (`a`): focus on the confirm button; Enter approves.
+- **Edit:** `e` focuses the editor; Esc with changes opens "Discard your edits?" focused on "Keep editing"; sending the edited reply records `decision_action = edit`.
+- **Reject:** `r` focuses the reason field; rejecting gives `rejected`.
+- **Delivery:** stuck reply ("Sending has not finished for 7 h.") opens the warning dialog focused on Cancel (`dialog-retry-stuck-1440.png`); a failed reply retries without a dialog and shows "Queued · Retried by Mira Reviewer, 12 Dec 2026, 12:46 EET"; a sent reply shows "Sent 12 Dec 2026, 05:16 EET."
+- **Reprocess** of a failed ticket goes back to processing and then `awaiting_approval`.
+- **Filters:** search with no match, the Refund filter, the Failed and empty Processing views; Load more by keyboard moves focus to the first new row.
+- **Test form:** the replace-text confirmation, a successful submission (toast, then the processed ticket), validation (m3 above), 429 ("The test form has reached its limit for now · No ticket was created. Try again in about 58 minutes. Your text is kept."; text kept, button enabled) and the form turned off (`test-email-form-turned-off-*.png`).
+- **API down:** inbox, ticket, stats, reports and the test form report "Can't reach the Support Copilot API" with Try again; a decision made after the API stopped shows "The decision could not be saved. Nothing was sent to the customer. Try again." and keeps the dialog open (`error-decision-api-down-1440.png`).
+- **Sign-in:** empty name, reserved name, wrong password (focus on the password), rate limit, show password, and an expired session redirecting to `/sign-in?next=%2Fstats`.
+- **Not found:** ticket not found, bad id and unknown page have the right titles.
+- **Mobile:** the drawer opens and Esc returns focus to "Menu"; the money dialog fits at 375 (343x514 px).
+- **Reflow:** no horizontal scroll at 320 px on any screen. **Coarse targets at 375:** all at least 44 px except skip links, the wordmark (24 px) and an inline link (20 px), which fall under the exceptions.
+- **Reduced motion:** dialog transforms removed (`transform: none`, 120 ms fade). **Forced colours:** badges and rules stay visible (`forced-colors-ticket-security-1440.png`).
+
+**Detector (Assessment B, read after the browser review):**
+- **Source** `web/app` and `web/components`: 1 finding, `side-tab` on `customer-email.tsx` (`border-l-2`). False positive: DESIGN.md 21.3 item 2 specifies the 2 px `line-strong` left border on the email body.
+- **Signed-in snapshots** (inbox, ticket, stats, report, test email; CSS inlined): 84 findings (round 1: 79). The same families as round 1: `side-tab` (the mandated 4 px risk rules and 2 px selection bars), `nested-cards` (chart panels with their tables), `low-contrast` (the disabled "Previous week" button), `cramped-padding` (flush table cells and bordered list rows), and `flat-type-hierarchy` on the ticket (h3 14 px = body 14 px, which D-36 now specifies on purpose; weight separates them). None is a new problem; the small increase comes from the new visible filter labels and notice rows.
+
+### 10.4 Critique and audit (round 2)
+
+**Heuristics (0 to 4):**
+
+| # | Heuristic | Round 1 | Round 2 | Key issue / next point |
+|---|---|---|---|---|
+| 1 | Visibility of system status | 3 | 4 | Stuck processing escalates (m10), every delivery state is explicit, failed replies are marked on rows. |
+| 2 | Match with the real world | 3 | 4 | Reply headings follow the real outcome; line totals with "each"; live "now" counts. |
+| 3 | User control and freedom | 3 | 3 | The shell no longer scrolls away; decisions are final by design (no undo after sending). |
+| 4 | Consistency and standards | 2 | 3 | Filters, KPI cells and counts are consistent; one link breaks the prose-link rule (N1). |
+| 5 | Error prevention | 3 | 4 | No more lost submit; money checkbox, stuck-retry warning, discard and replace confirmations. |
+| 6 | Recognition rather than recall | 3 | 4 | Visible labels on search and category; key caps only where keys exist. |
+| 7 | Flexibility and efficiency | 3 | 3 | Full keyboard model with an off switch; no saved views or reply-status filter (G-4). |
+| 8 | Aesthetic and minimalist design | 3 | 3 | Quiet and coherent; the queue header and stacked notices are heavy at desktop widths (N2). |
+| 9 | Error recovery | 3 | 4 | Every failure names its cause, keeps input and offers the next step; the test form now reports every error at once. |
+| 10 | Help and documentation | 3 | 3 | Orientation, "What is this?", complete shortcuts list; nothing beyond that. |
+| **Total** | | **29/40** | **35/40** | **Good** (upper end of the band) |
+
+**Cognitive load:** still 1 failure of 8 (low): the inbox header at 1280 to 1440 px now has 7 view tabs, two labelled controls, two icon buttons and up to two notices before the first ticket.
+
+**Personas:** Alex (power user) can now read the category filter and gets key caps only where the keys work; the queue shows fewer rows (N2). Sam (keyboard and screen reader) gets a clean axe run except N1, which is exactly a colour-only cue for low-vision and colour-blind users. The support agent on a laptop no longer loses the shell, sees unambiguous line totals and matching counts. The demo visitor no longer loses the first submit.
+
+**Audit:**
+
+| # | Dimension | Round 1 | Round 2 | Key finding |
+|---|---|---|---|---|
+| 1 | Accessibility | 3 | 3 | One serious axe rule (N1, WCAG 1.4.1); otherwise clean, strong keyboard model. |
+| 2 | Performance | 3 | 3 | Production build, transform/opacity motion, no chart library. Not profiled. |
+| 3 | Theming | 4 | 4 | Tokens only; the off-scale `pl-9` is gone. |
+| 4 | Responsive design | 3 | 4 | No page scroll at desktop widths, reflow at 320 px, 44 px coarse targets, collapsed orientation on phones. |
+| 5 | Implementation integrity | 2 | 3 | Both layout defects fixed with e2e coverage (`web/tests/e2e/layout.spec.ts`); one regression (N1). |
+| **Total** | | **15/20** | **17/20** | **Good** |
+
+### 10.5 Not tested, and limits (round 2)
+
+- No real screen reader, no physical touch device, Chromium only, no performance profiling (as in round 1).
+- Not measured: the 30 s polling interval of D-34.
+- Not reproduced: an empty "Needs approval" queue, an empty stats window, an empty reports list, the decision 409 conflict, the demo banner and the "policy changed since this draft" notice (as in round 1).
+- Some states were set in the database (section 10, test data). The detector scanned saved signed-in snapshots, not live pages.
+- Headless Chromium hides scrollbars, so the screenshots do not show the scrollbar of the shortcuts dialog's list.
+
+### 10.6 Required before approval
+
+1. Fix N1 (underline the "Show all tickets" link, and any other link inside running text) on a new commit.
+2. Re-run axe on the queue screens and re-capture at least `inbox-1440.png`, `inbox-375.png` and the failed-notice close-up in `docs/screenshots/after/`.
+3. Re-review that commit; this review does not carry over to it.
+
+N2 and N3 can be fixed in the same pass or recorded as accepted in DESIGN.md section 27.
+
+Reviewed commit: 0904b7936ddda13d77120d1bdda6d70538d908cf
 
 Verdict: CHANGES REQUESTED
