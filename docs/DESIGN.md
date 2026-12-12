@@ -1035,7 +1035,9 @@ Group tone and icon: Security → `danger`, `ShieldWarning`; Money → `money`, 
 
 ### 16.5 Decision record (decided tickets)
 
-Replaces the slip at the top of a decided ticket: a `surface` block with a 1 px `line` border: status badge, "by {decided_by}" ("Auto-approved by the policy gate" for `auto`), absolute time, and the note if any ("Note: …", `text-body`, `fg-secondary`). When the final reply differs from the draft: the reply section shows "Final reply (edited)" and a "Show original AI draft" disclosure.
+Replaces the slip at the top of a decided ticket: a `surface` block with a 1 px `line` border: status badge, who decided, absolute time, and the note if any ("Note: …", `text-body`, `fg-secondary`). When the final reply differs from the draft: the reply section shows "Final reply (edited)" and a "Show original AI draft" disclosure.
+
+**Automatic vs human decisions come from `decision_action`, never from `decided_by`** (D-23). `decision_action = auto` → "Auto-approved by the policy gate" and no person's name. `approve`, `edit`, `reject` → "by {decided_by}", the operator's display name as text. The UI never compares `decided_by` with strings such as "policy gate", "auto" or "system" to decide how a decision is labelled or styled; a human decision is always shown as human.
 
 ---
 
@@ -1163,7 +1165,11 @@ Errors state cause and recovery, and never blame the user.
 
 **Form:**
 - h1 "Sign in" (`text-title`).
-- "Your name" (`autocomplete="name"`, helper "Shown on the decisions you make."). Max 200 characters (matches `decided_by`).
+- "Your name" (`autocomplete="name"`, `maxlength="80"`, helper "Shown on the decisions you make. Up to 80 characters."). 1 to 80 characters after trimming: the API limit for the `X-Copilot-Actor` header (D-21). Names that are, or look like, reserved system names (policy gate, staff, auto, system, including look-alikes such as different capitalisation, spacing, punctuation or look-alike letters) are refused. Errors, shown on the name field with focus moved there (the password is not cleared):
+  - Empty: "Enter your name. It is shown on the decisions you make."
+  - Too long: "Use 80 characters or fewer."
+  - Reserved: "This name is reserved for the system, so decisions under it could be mistaken for automatic ones. Use your own name."
+  - The client checks length; the reserved-name check is the server's, and the form shows the server's refusal with the copy above.
 - "Team password" (`type="password"`, `autocomplete="current-password"`, paste allowed, a "Show password" toggle button with `Eye`/`EyeSlash` and `aria-pressed`).
 - "Sign in" primary, full width, 40 px.
 
@@ -1223,7 +1229,7 @@ Actions: "Send a test email" (link) and "Dismiss".
 - Received/processing: header, email, processing notice (20.1); analysis, order and draft as skeletons; no decision bar.
 - Awaiting approval: everything + slip + decision bar.
 - Edit mode: as above, draft replaced by the editor.
-- Decided (approved, auto-approved, rejected): decision record instead of the slip, final reply, delivery state; for auto-approved, the record says "Auto-approved by the policy gate: every check passed and the reply was composed from verified facts."
+- Decided (approved, auto-approved, rejected): decision record instead of the slip, final reply, delivery state; for auto-approved (`decision_action = auto`, see 16.5), the record says "Auto-approved by the policy gate: every check passed and the reply was composed from verified facts."
 - Failed: failed notice (20.3), whatever data exists.
 - Loading, not found, error: 20.1 and 20.3.
 - Decision conflict (409) and decision error (503): 20.3.
@@ -1270,9 +1276,9 @@ Actions: "Send a test email" (link) and "Dismiss".
 
 ### 21.7 `/test-email`
 
-**Purpose:** create a ticket through the same signed webhook as real email. Mostly for demo visitors and developers.
+**Purpose:** create a ticket that goes through the same agent and approval flow as real email, through the test form's own signed route (`POST /webhooks/test-form`). Mostly for demo visitors and developers.
 
-**Header:** h1 "Send a test email", context "Creates a ticket exactly like an incoming email. The agent processes it in a few seconds."
+**Header:** h1 "Send a test email", context "Creates a ticket that the agent handles like an incoming email. It processes it in a few seconds."
 
 **Notice (info, always visible):** "Nothing is emailed. Test tickets go through the full agent and approval flow, but their replies are never sent to the address you enter."
 
@@ -1285,7 +1291,7 @@ Actions: "Send a test email" (link) and "Dismiss".
 - "Message" (textarea, `text-prose`, 10 rows, max 20,000 with count; control characters other than tab and newlines are rejected by the API, so show its message if it happens).
 - Primary "Create test ticket".
 
-The request is signed **on the server** (Server Action) with `source = "test_form"` and a unique `message_id` per submission; the webhook secret never reaches the browser.
+The Next.js server (a Server Action) signs the request with the test form's own secret and posts it to `POST /webhooks/test-form`, with a unique `message_id` per submission. The web server never holds n8n's `WEBHOOK_SECRET`, and the test form's secret never reaches the browser (D-22).
 
 **Aside** at >= 1280 px ("What happens next", `text-small`): 1. The ticket appears in the inbox. 2. The agent classifies it, looks up the order and drafts a reply. 3. Money-related or uncertain tickets wait for approval. 4. Nothing is emailed.
 
@@ -1437,7 +1443,7 @@ What the dashboard needs that the committed API (as read on 2026-12-12) does not
 | G-4 | `reply_status` (and `decision_action`) in list rows, to flag "Send failed" and "Approved with edits" in the queue | `TicketSummary` lacks both | Add both fields to `TicketSummary`; optionally a `reply_status` filter | Show them only on the ticket page |
 | G-5 | "Processing" view covering `received` and `processing` | One `status` value per request | Accept a repeated `status` parameter | Processing view shows `processing` only |
 | G-6 | Auth: operator sessions, display name, sign-out, sign-in rate limiting, demo-mode flag and demo password display | Being added on the API side: service token + `X-Copilot-Actor` (stored as `decided_by` and `reply_retried_by`). Sessions, password check and the demo flag live in the Next.js server. | Expose the demo flag and reset time to the web app as server config | Sign-in screen designed in 21.1; demo notice hidden without the flag |
-| G-7 | Test form signing and caps | Webhook requires HMAC with `WEBHOOK_SECRET`; being added: 429 with `Retry-After` at the test form's caps | The web server signs in a Server Action; the secret stays server-side | 429 state in 20.3 |
+| G-7 | Test form signing and caps | Its own signed route `POST /webhooks/test-form` with its own secret (separate from n8n's `WEBHOOK_SECRET`, which the web server never holds); 429 with `Retry-After` at the test form's caps | The web server signs in a Server Action; the test form's secret stays server-side | 429 state in 20.3 |
 | G-8 | Which sentence of the draft relies on which policy chunk | Only a list of cited chunk ids | Optional later: sentence-level citation spans | Citations listed under the draft (section 18) |
 | G-9 | What exactly triggered a reason (the money phrase, the injection sentence, the unrecognised sentence) | Reason codes only | Optional later: `approval_reason_details` with short excerpts | Fixed explanations (16.3) |
 | G-10 | Reprocessing a failed ticket from the dashboard | CLI only (`process_pending --include-failed`) | `POST /tickets/{id}/reprocess` | Failed notice names the CLI command |
@@ -1475,8 +1481,11 @@ Every resolved conflict between skill output, other skills, agents and repositor
 | D-18 | Frontend Design's boldness is spent on the approval slip; marketing-page guidance applies loosely | Recorded in `docs/DESIGN-SKILLS.md`: parts of Frontend Design target marketing pages (heroes) | This file wins for the dashboard. The frontend engineer may refine the slip's craft within the tokens; anything beyond the tokens comes back here first. | ui-ux-architect (conflict noted by frontend-engineer) |
 | D-19 | Keyboard approval always goes through a dialog | Queue speed vs safety | `a` opens a dialog (Enter confirms for non-money tickets; money tickets need a deliberate confirmation). Mouse users get one-click approve only on non-money tickets. | ui-ux-architect |
 | D-20 | Categories are text, not colored chips | The brief asks for category colors | Category colors exist as tokens for charts only; in lists and detail a category is not a state and coloring it would compete with status and risk colors. | ui-ux-architect |
+| D-21 | Sign-in display name: 1 to 80 characters; reserved and look-alike system names refused, with specific error copy (21.1) | v1 of this file allowed 200 characters (taken from `ResumePayload.decided_by`, max 200); the API review set 80, the limit of the `X-Copilot-Actor` header, and reserves system names | The API's limits win: the field enforces 80 client-side and shows the server's reserved-name refusal on the field. | API review via orchestrator; applied by ui-ux-architect |
+| D-22 | The test form posts to its own signed route `POST /webhooks/test-form` with its own secret | v1 said the test form signs with the n8n webhook secret through the same webhook (21.7, G-7) | Separate credential per caller: the web server never holds n8n's `WEBHOOK_SECRET`. Wording in 21.7 and G-7 corrected; the screen itself is unchanged. | API review via orchestrator; applied by ui-ux-architect |
+| D-23 | "Automatic" decisions are identified only by `decision_action = auto`, never by `decided_by` | v1's decision record mapped the label from `decided_by` ("for `auto`") | `decided_by` is operator-chosen text and must never make a human decision look automatic (or the reverse). 16.5 and 21.3 now key off `decision_action`. | API review via orchestrator; applied by ui-ux-architect |
 
-No conflicts between agents have been raised yet beyond D-18.
+Agent conflicts raised so far: D-18 (Frontend Design), and D-21 to D-23 (API review corrections).
 
 ---
 
@@ -1485,3 +1494,4 @@ No conflicts between agents have been raised yet beyond D-18.
 | Date | Change | By |
 |---|---|---|
 | 2026-12-12 | v1 created with UI/UX Pro Max before any screen was built. | ui-ux-architect |
+| 2026-12-12 | API review corrections on top of a994705: sign-in name 1 to 80 characters with reserved-name errors (D-21); test form's own route and secret (D-22); automatic decisions from `decision_action` only (D-23). | ui-ux-architect |
