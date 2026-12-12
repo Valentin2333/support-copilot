@@ -1,0 +1,111 @@
+"use client";
+
+import Link from "next/link";
+import type { KeyboardEvent, MouseEvent } from "react";
+import { setFocusIntent } from "@/components/shell/focus-intent";
+import { Badge, RiskTag } from "@/components/ui/badge";
+import { cn } from "@/components/ui/cn";
+import { LOW_BAND_BELOW, toPercent } from "@/lib/confidence";
+import { formatAgo, formatDateTime, formatShortSpan } from "@/lib/format";
+import {
+  categoryLabel,
+  isMoneyRelated,
+  isSecurityFlagged,
+  TICKET_STATUS,
+  ticketStatusLabel,
+} from "@/lib/labels";
+import type { TicketSummary } from "@/lib/schemas";
+
+/**
+ * One queue row (DESIGN 14.8): a link, the whole row is the target. Its accessible name is
+ * the visible text in order, risk tags included.
+ */
+export function QueueRow({
+  ticket,
+  href,
+  selected,
+  showStatus,
+  waiting,
+  now,
+  index,
+}: {
+  ticket: TicketSummary;
+  href: string;
+  selected: boolean;
+  showStatus: boolean;
+  waiting: boolean;
+  now: number;
+  index: number;
+}) {
+  const status = TICKET_STATUS[ticket.status];
+  const who = ticket.customer_name || ticket.customer_email;
+  const seconds = (now - new Date(ticket.received_at).getTime()) / 1000;
+  const time = waiting ? `Waiting ${formatShortSpan(seconds)}` : formatAgo(ticket.received_at, now);
+  const low = ticket.confidence !== null && ticket.confidence < LOW_BAND_BELOW;
+
+  return (
+    <li>
+      <Link
+        href={href}
+        data-queue-row={index}
+        data-ticket-id={ticket.id}
+        aria-current={selected ? "page" : undefined}
+        onClick={(event: MouseEvent) => {
+          // detail === 0: activated from the keyboard (Enter).
+          setFocusIntent(event.detail === 0 ? "heading" : "keep");
+        }}
+        onKeyDown={(event: KeyboardEvent) => {
+          if (event.key === "Enter") setFocusIntent("heading");
+        }}
+        className={cn(
+          "color-motion block border-line border-b border-l-2 px-4 py-3 focus-visible:-outline-offset-2",
+          selected
+            ? "border-l-accent bg-surface-selected"
+            : "border-l-transparent hover:bg-surface-hover",
+        )}
+      >
+        <span className="flex items-baseline justify-between gap-3">
+          <span className="min-w-0 truncate font-medium text-body text-fg" title={who}>
+            {who}
+          </span>
+          <time
+            dateTime={ticket.received_at}
+            title={formatDateTime(ticket.received_at)}
+            className="tabular shrink-0 text-caption text-fg-tertiary"
+          >
+            {time}
+          </time>
+        </span>
+        <span className="mt-0.5 block truncate text-small text-fg-secondary" title={ticket.subject}>
+          {ticket.subject || "(no subject)"}
+        </span>
+        <span className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+          {showStatus ? (
+            <Badge tone={status.tone} icon={status.icon}>
+              {ticketStatusLabel(ticket.status, ticket.decision_action)}
+            </Badge>
+          ) : null}
+          {isSecurityFlagged(ticket) ? <RiskTag kind="security" /> : null}
+          {isMoneyRelated(ticket) ? <RiskTag kind="money" /> : null}
+          {ticket.reply_status === "failed" ? (
+            <Badge tone="danger" icon="WarningCircle">
+              Send failed
+            </Badge>
+          ) : null}
+          {ticket.category ? (
+            <span className="text-caption text-fg-tertiary">{categoryLabel(ticket.category)}</span>
+          ) : null}
+          {ticket.confidence !== null ? (
+            <span className="tabular text-caption text-fg-tertiary">
+              {toPercent(ticket.confidence)}%
+              {low ? <span className="text-attention-fg"> Low</span> : null}
+            </span>
+          ) : null}
+          {ticket.order_number ? (
+            <span className="font-mono text-caption text-fg-tertiary">#{ticket.order_number}</span>
+          ) : null}
+        </span>
+      </Link>
+    </li>
+  );
+}

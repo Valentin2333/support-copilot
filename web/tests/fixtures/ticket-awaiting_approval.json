@@ -1,0 +1,157 @@
+{
+  "id": "449427ee-71b2-40d0-a1b5-ac1de45962b0",
+  "message_id": "<test-ee360c9e-fb26-4de5-a56d-8c91e7d6fc45@tests.example>",
+  "customer_email": "emma.janssens@example.com",
+  "customer_name": "Test Customer",
+  "subject": "zqocmfnlblcn refund",
+  "source": "eval",
+  "received_at": "2026-12-12T01:20:57.977125Z",
+  "status": "awaiting_approval",
+  "category": "refund",
+  "confidence": 0.75,
+  "order_number": "1042",
+  "approval_required": true,
+  "approval_reasons": [
+    "refund_request",
+    "low_confidence",
+    "money_in_ticket",
+    "model_written_reply"
+  ],
+  "decision_action": null,
+  "reply_status": "none",
+  "created_at": "2026-12-12T01:20:58.003086Z",
+  "updated_at": "2026-12-12T01:20:58.197798Z",
+  "llm_cost_usd": null,
+  "body": "One mug arrived chipped. I'd like my money back please.",
+  "intent": "Asks for a refund (money back) on their order.",
+  "order_snapshot": {
+    "id": 5600001042,
+    "name": "#1042",
+    "note": null,
+    "tags": [],
+    "email": "emma.janssens@example.com",
+    "refunds": [],
+    "currency": "EUR",
+    "customer": {
+      "id": 7300100,
+      "email": "emma.janssens@example.com",
+      "last_name": "Janssens",
+      "first_name": "Emma"
+    },
+    "total_tax": "34.19",
+    "created_at": "2026-12-08T08:41:27+01:00",
+    "line_items": [
+      {
+        "id": 104201,
+        "sku": "WT-FJD",
+        "price": "149.00",
+        "title": "Lambswool Throw, Fjord",
+        "quantity": 1,
+        "variant_title": null,
+        "fulfillment_status": "fulfilled"
+      },
+      {
+        "id": 104202,
+        "sku": "SW-MUG-MOS",
+        "price": "24.00",
+        "title": "Stoneware Mug, Moss Glaze",
+        "quantity": 2,
+        "variant_title": null,
+        "fulfillment_status": "fulfilled"
+      }
+    ],
+    "updated_at": "2026-12-08T08:41:27+01:00",
+    "total_price": "197.00",
+    "cancelled_at": null,
+    "fulfillments": [
+      {
+        "id": 10421,
+        "status": "success",
+        "created_at": "2026-12-08T15:30:00+01:00",
+        "delivered_at": null,
+        "tracking_url": "https://tracking.example.com/bpost/323201042048510",
+        "line_item_ids": [104201, 104202],
+        "shipment_status": "in_transit",
+        "tracking_number": "323201042048510",
+        "tracking_company": "bpost",
+        "estimated_delivery_at": "2026-12-12",
+        "last_tracking_event_at": "2026-12-10T19:05:00+01:00"
+      }
+    ],
+    "order_number": 1042,
+    "cancel_reason": null,
+    "discount_codes": [],
+    "shipping_lines": [{ "price": "0.00", "title": "Standard" }],
+    "subtotal_price": "197.00",
+    "total_discounts": "0.00",
+    "financial_status": "paid",
+    "shipping_address": {
+      "zip": "9000",
+      "city": "Gent",
+      "country": "Belgium",
+      "address1": "Lindenlaan 42",
+      "last_name": "Janssens",
+      "first_name": "Emma",
+      "country_code": "BE"
+    },
+    "fulfillment_status": "fulfilled",
+    "total_shipping_price": "0.00"
+  },
+  "citations": [
+    {
+      "chunk_id": "refund-policy#overview",
+      "doc_slug": "refund-policy",
+      "doc_title": "Refund policy",
+      "heading": "Refund policy",
+      "content": "Quillmoss Supply Co. is a small online store for linen clothing, wool throws and stoneware for the home. This page explains when you can get your money back, how long it takes and what we need from you. It applies to orders placed on quillmoss.example from 1 March 2026. Every refund is reviewed and approved by a member of our support team before it is issued.",
+      "content_hash": "1c0ef35d745d9e6969922cc41656c89b8891c68846ae7165213440de62d6b4a0",
+      "score": 0.2815,
+      "is_current": true
+    }
+  ],
+  "tool_calls": [
+    {
+      "tool": "find_orders_by_email",
+      "input": { "email": "emma.janssens@example.com" },
+      "result": "2 order(s); using the most recent: #1042 (paid, fulfilled)"
+    },
+    {
+      "tool": "search_policies",
+      "input": {
+        "k": 4,
+        "query": "Asks for a refund (money back) on their order. zqocmfnlblcn refund. One mug arrived chipped. I'd like my money back please."
+      },
+      "result": "4 chunk(s): refund-policy#overview, refund-policy#partial-refunds, refund-policy#how-a-refund-is-approved, refund-policy#how-you-get-your-money-back"
+    }
+  ],
+  "decision_summary": "Refund request acknowledged and passed to staff; no outcome promised.",
+  "draft_reply": "Hi Test,\n\nThank you for your message about order #1042, and I'm sorry for the trouble. I have passed your message to a member of our support team. They review every request like this personally and will reply to you by email, usually within two business days. We can't confirm an outcome before that review.\n\nWarm regards,\nThe Quillmoss Supply Co. support team",
+  "final_reply": null,
+  "decided_by": null,
+  "decided_at": null,
+  "decision_note": null,
+  "error": null,
+  "reprocessed_by": null,
+  "reprocessed_at": null,
+  "reply_claimed_at": null,
+  "reply_sent_at": null,
+  "reply_error": null,
+  "reply_retried_by": null,
+  "reply_retried_at": null,
+  "llm_usage": {
+    "calls": 0,
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0,
+    "tokens_estimated": false,
+    "cost_usd": 0.0,
+    "calls_without_cost": 0,
+    "total_latency_ms": 0,
+    "errors": 0,
+    "timeouts": 0,
+    "fallback_used": false,
+    "is_mock": false,
+    "models": []
+  },
+  "order_lookup": "found_by_email"
+}
