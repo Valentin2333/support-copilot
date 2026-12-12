@@ -20,6 +20,7 @@ cd api && uv sync && uv run python -m app.migrate && uv run python -m app.rag.in
 | Lint and type-check (API + evals) | `make lint` | see the Commands section of `CLAUDE.md` |
 | Tests (API + eval unit tests) | `make test` | `uv run --project api pytest evals` (and `uv run pytest` in `api/`) |
 | Compare two runs | | `uv run --project api python -m evals.compare OLD.json NEW.json` |
+| Baseline classifier vs the agent's classifier | | `uv run --project api python -m evals.compare_classifiers` (see `docs/evals/classifier-comparison.md`) |
 
 Runner flags: `--limit N`, `--case ID` (repeatable), `--tag TAG` (repeatable), `--no-judge`, `--out DIR`, `--dataset PATH`, `--heldout PATH`, `--no-heldout`, `--no-scripted-pass`, `--allow-real-llm`, `--copy-markdown-to PATH`. CI uses none of the skip flags.
 
@@ -45,6 +46,7 @@ The suite imports the API's own `app` package, so it evaluates exactly the code 
 | `judge.py` | LLM-as-judge (and the mock judge) |
 | `metering.py` | Tokens and cost in real mode |
 | `report.py`, `run.py`, `compare.py` | Report rendering, the CLI, run comparison |
+| `train_set.py`, `dataset/train.jsonl`, `leakage.py`, `classifier_metrics.py`, `compare_classifiers.py` | The synthetic training set for the TF-IDF baseline, its leakage check against the eval sets, and the classifier comparison |
 | `tests/` | Unit tests of the suite itself (no database) |
 | `reports/` | Run output; git-ignored. A committed sample lives at `docs/evals/mock-report.md` |
 
