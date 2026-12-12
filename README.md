@@ -137,6 +137,7 @@ Backend, in `api/` (Python 3.12, uv). Start the database first with `docker comp
 | Ingest the policies | `uv run python -m app.rag.ingest` |
 | Demo tickets | `uv run python -m app.tickets.seed_demo [--extra N]` |
 | Process webhook tickets left unprocessed | `uv run python -m app.tickets.process_pending [--include-failed]` |
+| Reset the public demo by hand | `uv run python -m app.demo.reset` (refuses unless `DEMO_MODE=true` or `--force`; deletes every ticket) |
 | Weekly report | `uv run python -m app.analytics.weekly_report [--week YYYY-MM-DD] [--out PATH]` |
 | Run the API | `uv run uvicorn app.main:app --reload --loop asyncio:SelectorEventLoop` (the selector loop is needed on Windows) |
 
@@ -174,7 +175,7 @@ The API reads `.env`. n8n and the dashboard get only their own variables from Co
 | `web/` | Next.js 16 dashboard (React 19, TypeScript, Tailwind 4), unit and Playwright tests |
 | `evals/` | Eval dataset, scorers, LLM judge, runner, run comparison, classifier comparison |
 | `n8n/` | Exported n8n workflows (email intake, reply outbox) and signing credentials without secrets |
-| `docs/` | Architecture, ADRs, design system, design review and screenshots, eval reports, runbook, learning log |
+| `docs/` | Architecture, ADRs, design system, design review and screenshots, eval reports, runbooks, learning log |
 | `scripts/` | The design merge gate and its self-tests |
 | `.github/workflows/` | CI (`ci.yml`) and the design gate (`design-gate.yml`) |
 | `.claude/` | Project agents, the merge hook and settings used to build the project |
@@ -203,7 +204,14 @@ The dashboard followed a written design system and an independent review:
 
 ## Public demo
 
-<!-- PUBLIC-DEMO-SECTION -->
+The project is built to run as a public demo, where anyone with the demo password can use the dashboard. Setting `DEMO_MODE=true` turns on safeguards that the API enforces in code, not just the dashboard ([ADR 0009](docs/adr/0009-public-demo-safeguards.md), [demo runbook](docs/runbooks/demo.md)):
+
+- **No email leaves.** The outbox hands n8n nothing, approved replies are stored as not sent with the reason, and retrying a reply is refused.
+- **Daily reset.** At `DEMO_RESET_HOUR_UTC` (03:00 by default) the API deletes every ticket and re-seeds the sample data, under a Postgres advisory lock so two instances never reset at once. Today's real LLM calls and the last day's test-form runs survive the reset, so it cannot be used to refill the budget or the caps.
+- **Daily LLM budget.** `LLM_DAILY_BUDGET_USD` (1.00 by default) applies in every mode. Before each real model call the API sums today's logged cost; once the budget is reached no real call is made and the ticket fails with a visible, retryable reason. Calls with an unknown price count conservatively.
+- **Rate limits.** The test form has hourly and daily caps on agent runs, kept in the database. The dashboard limits sign-in, decisions and test emails per client address behind a trusted proxy (`TRUSTED_PROXY_HOPS`), and as overall caps otherwise. Nothing unauthenticated can start an agent run.
+
+The demo is **not deployed**. Hosting it needs accounts and, with a real model, a paid API key; neither is set up.
 
 ## Known limits and roadmap
 
@@ -222,3 +230,4 @@ The dashboard followed a written design system and an independent review:
 - [docs/adr/](docs/adr/): architecture decision records, with the alternatives considered
 - [docs/LEARNING.md](docs/LEARNING.md): what each milestone built, what broke and how it was fixed
 - [docs/runbooks/intake.md](docs/runbooks/intake.md): operating the intake and the outbox
+- [docs/runbooks/demo.md](docs/runbooks/demo.md): the public demo's safeguards, the daily reset and the LLM budget
