@@ -12,7 +12,6 @@ from pathlib import Path
 import psycopg
 import pytest
 import pytest_asyncio
-from fastapi.testclient import TestClient
 from psycopg_pool import AsyncConnectionPool
 
 from app.config import Settings
@@ -22,6 +21,7 @@ from app.main import create_app
 from app.migrate import run_migrations
 from app.rag.ingest import SEED_DIR, IngestReport, ingest_policies, load_documents
 from app.rag.search import PolicyHit, search_policies
+from tests.dashboard import TEST_DASHBOARD_SECRET, dashboard_client
 
 pytestmark = pytest.mark.integration
 
@@ -50,7 +50,9 @@ async def ingest(
 
 @pytest.fixture(scope="module")
 def mock_settings(database_url: str) -> Settings:
-    return Settings(database_url=database_url, llm_mock=True)
+    return Settings(
+        database_url=database_url, llm_mock=True, dashboard_api_token=TEST_DASHBOARD_SECRET
+    )
 
 
 @pytest.fixture(scope="module")
@@ -241,7 +243,7 @@ async def search_with_fresh_pool(settings: Settings, query: str) -> list[PolicyH
 def test_search_endpoint_returns_citable_hits(
     ingested: IngestReport, mock_settings: Settings
 ) -> None:
-    with TestClient(create_app(mock_settings)) as client:
+    with dashboard_client(create_app(mock_settings)) as client:
         response = client.get("/policies/search", params={"q": "money back", "k": 2})
 
     assert response.status_code == 200

@@ -1,0 +1,14 @@
+{
+  "total": 804,
+  "by_status": {
+    "received": 88,
+    "processing": 0,
+    "awaiting_approval": 294,
+    "auto_approved": 221,
+    "approved": 141,
+    "rejected": 55,
+    "failed": 5
+  },
+  "replies_failed": 0,
+  "replies_stuck": 0
+}

@@ -7,12 +7,15 @@ import psycopg
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
+from app.auth.dashboard import DASHBOARD_ACCESS, DASHBOARD_RESPONSES
 from app.stats.models import Stats
 from app.stats.queries import MAX_DAYS, MIN_DAYS, collect_stats
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/stats", tags=["stats"])
+router = APIRouter(
+    prefix="/stats", tags=["stats"], dependencies=[DASHBOARD_ACCESS], responses=DASHBOARD_RESPONSES
+)
 
 POOL_TIMEOUT_SECONDS = 5.0
 

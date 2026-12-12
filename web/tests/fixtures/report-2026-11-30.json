@@ -1,0 +1,100 @@
+{
+  "week_start": "2026-11-30",
+  "generated_at": "2026-12-12T01:42:57.800755Z",
+  "is_complete": false,
+  "report_version": 2,
+  "outdated": false,
+  "metrics": {
+    "report_version": 2,
+    "week": {
+      "start": "2026-11-30",
+      "end": "2026-12-07",
+      "generated_at": "2026-12-12T01:42:57.800755Z",
+      "state": "open",
+      "grace_days": 7,
+      "closes_at": "2026-12-14T00:00:00Z",
+      "is_complete": false
+    },
+    "volume": {
+      "tickets": 168,
+      "previous_week_tickets": 0,
+      "change": 168,
+      "change_rate": null,
+      "by_day": [
+        { "day": "2026-11-30", "tickets": 0 },
+        { "day": "2026-12-01", "tickets": 160 },
+        { "day": "2026-12-02", "tickets": 0 },
+        { "day": "2026-12-03", "tickets": 0 },
+        { "day": "2026-12-04", "tickets": 0 },
+        { "day": "2026-12-05", "tickets": 0 },
+        { "day": "2026-12-06", "tickets": 8 }
+      ],
+      "by_status": { "failed": 1, "auto_approved": 98, "awaiting_approval": 69 },
+      "by_source": { "demo": 8, "eval": 160 }
+    },
+    "top_issues": {
+      "categories": [
+        { "key": "product_question", "count": 97, "share": 0.5773809523809523 },
+        { "key": "refund", "count": 65, "share": 0.3869047619047619 },
+        { "key": "order_status", "count": 4, "share": 0.023809523809523808 },
+        { "key": "return", "count": 1, "share": 0.005952380952380952 },
+        { "key": "unclassified", "count": 1, "share": 0.005952380952380952 }
+      ],
+      "approval_reasons": [
+        { "key": "model_written_reply", "count": 68, "share": 0.9855072463768116 },
+        { "key": "money_in_ticket", "count": 65, "share": 0.9420289855072463 },
+        { "key": "order_email_mismatch", "count": 65, "share": 0.9420289855072463 },
+        { "key": "refund_request", "count": 65, "share": 0.9420289855072463 },
+        { "key": "unrecognized_request", "count": 3, "share": 0.043478260869565216 },
+        { "key": "low_confidence", "count": 2, "share": 0.028985507246376812 },
+        { "key": "category_not_auto_approvable", "count": 1, "share": 0.014492753623188406 },
+        { "key": "delivery_overdue", "count": 1, "share": 0.014492753623188406 }
+      ],
+      "tickets_with_reasons": 69
+    },
+    "approvals": {
+      "auto_approved": 98,
+      "approved": 0,
+      "edited": 0,
+      "rejected": 0,
+      "pending": 69,
+      "approval_rate": 1.0,
+      "auto_approval_rate": 0.5868263473053892,
+      "edit_rate": null,
+      "rejection_rate": null,
+      "decision_time_p50_s": null,
+      "decision_time_p90_s": null
+    },
+    "delivery": {
+      "by_reply_status": { "none": 168 },
+      "to_send": 0,
+      "sent_rate": null,
+      "failed_rate": null
+    },
+    "llm": {
+      "calls": 0,
+      "errors": 0,
+      "timeouts": 0,
+      "error_rate": null,
+      "timeout_rate": null,
+      "fallback_rate": null,
+      "latency_p50_ms": null,
+      "latency_p95_ms": null,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "cost_usd": null,
+      "calls_without_cost": 0,
+      "tickets_with_calls": 0,
+      "cost_per_ticket_usd": null,
+      "cost_per_ticket_is_lower_bound": false,
+      "by_model": []
+    },
+    "mock_llm": { "calls": 0, "estimated_tokens": 0, "tickets_with_calls": 0 },
+    "failures": {
+      "failed": 1,
+      "failure_rate": 0.005952380952380952,
+      "ticket_ids": ["b992c039-b5fc-418c-8bf4-05397a7293ad"]
+    }
+  },
+  "markdown": "# Weekly report: 2026-11-30 to 2026-12-06 (UTC)\n\nSnapshot at 2026-12-12 01:42 UTC. The week is over but stays open until 2026-12-14 00:00 UTC (a 7-day grace period), so late emails and decisions still change these numbers.\n\n## Volume\n\n- Tickets: **168** (previous week 0, +168, n/a)\n- Per day: Mon 0 · Tue 160 · Wed 0 · Thu 0 · Fri 0 · Sat 0 · Sun 8\n- By status: auto_approved 98, awaiting_approval 69, failed 1\n- By source: eval 160, demo 8\n\n## Top issues\n\n| Category | Tickets | Share |\n|---|---|---|\n| product_question | 97 | 57.7% |\n| refund | 65 | 38.7% |\n| order_status | 4 | 2.4% |\n| return | 1 | 0.6% |\n| unclassified | 1 | 0.6% |\n\nApproval reasons (69 tickets raised at least one):\n\n| Reason code | Tickets | Share |\n|---|---|---|\n| model_written_reply | 68 | 98.6% |\n| money_in_ticket | 65 | 94.2% |\n| order_email_mismatch | 65 | 94.2% |\n| refund_request | 65 | 94.2% |\n| unrecognized_request | 3 | 4.3% |\n| low_confidence | 2 | 2.9% |\n| category_not_auto_approvable | 1 | 1.4% |\n| delivery_overdue | 1 | 1.4% |\n\n## Approvals\n\n| Metric | Value |\n|---|---|\n| Auto-approved / approved / edited / rejected | 98 / 0 / 0 / 0 |\n| Waiting for a person | 69 |\n| Approval rate (reply sent, of decided) | 100.0% |\n| Auto-approval rate (of decided + waiting) | 58.7% |\n| Edit rate (of a person's decisions) | n/a |\n| Rejection rate (of a person's decisions) | n/a |\n| Time to a person's decision, median | n/a |\n| Time to a person's decision, p90 | n/a |\n\n## Reply delivery\n\n- Replies to deliver: 0 (sent n/a, failed n/a)\n- By reply status: none 168\n\n## LLM usage (real calls)\n\nNo real LLM calls were logged this week.\n\nMock-mode calls (left out of everything above): 0, ~0 estimated tokens, 0 tickets.\n\n## Failed tickets\n\n- Failed: 1 (0.6% of tickets)\n- Ticket ids: `b992c039-b5fc-418c-8bf4-05397a7293ad`\n"
+}

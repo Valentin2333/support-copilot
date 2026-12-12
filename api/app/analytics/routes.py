@@ -13,10 +13,16 @@ from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
 from app.analytics.models import WeeklyReport, WeeklyReportSummary
 from app.analytics.store import get_report, list_reports
+from app.auth.dashboard import DASHBOARD_ACCESS, DASHBOARD_RESPONSES
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/reports/weekly", tags=["reports"])
+router = APIRouter(
+    prefix="/reports/weekly",
+    tags=["reports"],
+    dependencies=[DASHBOARD_ACCESS],
+    responses=DASHBOARD_RESPONSES,
+)
 
 POOL_TIMEOUT_SECONDS = 5.0
 UNAVAILABLE: dict[int | str, dict[str, Any]] = {

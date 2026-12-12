@@ -51,17 +51,32 @@ class Settings(BaseSettings):
     langfuse_secret_key: SecretStr | None = None
     langfuse_host: str | None = None
 
-    # Signed endpoints (app/intake/signing.py). WEBHOOK_SECRET signs POST /webhooks/email;
-    # OUTBOX_SECRET signs the outbox (claim and result). Without a secret of at least 32
+    # Signed endpoints (app/intake/signing.py). WEBHOOK_SECRET signs POST /webhooks/email
+    # (n8n); OUTBOX_SECRET signs the outbox (claim and result). Without a secret of at least 32
     # characters its endpoints answer 503: unsigned requests are never accepted. Requests
     # whose timestamp is more than WEBHOOK_TOLERANCE_S away from now, or whose body is
     # larger than WEBHOOK_MAX_BODY_BYTES, are refused (both settings apply to all of them).
     webhook_secret: SecretStr | None = None
     outbox_secret: SecretStr | None = None
+    # Signs POST /webhooks/test-form, held by the dashboard's server only. Same rules, and
+    # it must differ from WEBHOOK_SECRET, OUTBOX_SECRET and DASHBOARD_API_TOKEN.
+    test_form_secret: SecretStr | None = None
     webhook_tolerance_s: int = Field(default=300, ge=1, le=3600)
     webhook_max_body_bytes: int = Field(default=256 * 1024, ge=1024, le=10 * 1024 * 1024)
     # How many tickets from the webhook the API processes with the agent at the same time.
     intake_max_concurrency: int = Field(default=2, ge=1, le=32)
+
+    # Dashboard access (app/auth/dashboard.py, docs/adr/0007-dashboard-access.md). The
+    # dashboard's server sends `Authorization: Bearer <DASHBOARD_API_TOKEN>` to every
+    # dashboard endpoint. Unset, shorter than 32 characters, or equal to WEBHOOK_SECRET or
+    # OUTBOX_SECRET: those endpoints answer 503.
+    dashboard_api_token: SecretStr | None = None
+    # Spend caps for the dashboard's test form (POST /webhooks/test-form): agent runs of
+    # test-form tickets (new tickets and reprocessing) in the last hour and the last 24
+    # hours. At a cap the API answers 429 with Retry-After and starts nothing. 0 turns the
+    # test form off (503). Emails from n8n are never capped by these.
+    test_form_max_per_hour: int = Field(default=20, ge=0, le=10_000)
+    test_form_max_per_day: int = Field(default=200, ge=0, le=100_000)
 
     # Weekly reports (app/analytics). When enabled, the API regenerates reports shortly
     # after it starts and then every day at REPORT_HOUR_UTC: the current week, and each

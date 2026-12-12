@@ -25,7 +25,11 @@ from app.agent.order_facts import order_facts
 from app.agent.prompts import classify_messages, draft_messages
 from app.agent.safety import detect_prompt_injection
 from app.agent.schemas import (
+    FIND_ORDERS_TOOL,
+    LOOKUP_ORDER_TOOL,
+    NO_ORDERS_RESULT,
     ORDER_CATEGORIES,
+    ORDER_NOT_FOUND_RESULT,
     DraftReply,
     HumanDecisionRecord,
     PolicyHitRecord,
@@ -85,7 +89,8 @@ class AgentNodes:
         if number:
             order = await self.deps.orders.get_order(number)
             if order is None:
-                call = tool_call("lookup_order", {"order_number": number}, "not found")
+                arguments = {"order_number": number}
+                call = tool_call(LOOKUP_ORDER_TOOL, arguments, ORDER_NOT_FOUND_RESULT)
                 return AgentState(
                     order_lookup="not_found",
                     order=None,
@@ -101,14 +106,14 @@ class AgentNodes:
                 order_email_mismatch=mismatch,
                 tool_calls=[
                     *state["tool_calls"],
-                    tool_call("lookup_order", {"order_number": number}, summary),
+                    tool_call(LOOKUP_ORDER_TOOL, {"order_number": number}, summary),
                 ],
             )
 
         email = ticket["customer_email"]
         orders = await self.deps.orders.find_orders_by_email(email)
         if not orders:
-            call = tool_call("find_orders_by_email", {"email": email}, "no orders")
+            call = tool_call(FIND_ORDERS_TOOL, {"email": email}, NO_ORDERS_RESULT)
             return AgentState(
                 order_lookup="none_for_email", tool_calls=[*state["tool_calls"], call]
             )
@@ -120,7 +125,7 @@ class AgentNodes:
             order_number=str(latest.order_number),
             tool_calls=[
                 *state["tool_calls"],
-                tool_call("find_orders_by_email", {"email": email}, result),
+                tool_call(FIND_ORDERS_TOOL, {"email": email}, result),
             ],
         )
 

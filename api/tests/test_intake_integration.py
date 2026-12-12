@@ -31,6 +31,7 @@ from app.tickets import repository, service
 from app.tickets.models import NewTicket, TicketSource
 from app.tickets.process_pending import process_pending
 from tests.conftest import scratch_database
+from tests.dashboard import ACTOR_HEADERS, TEST_DASHBOARD_SECRET, dashboard_client
 from tests.signed import TEST_OUTBOX_SECRET, TEST_WEBHOOK_SECRET, signed_post
 
 pytestmark = pytest.mark.integration
@@ -48,6 +49,7 @@ def settings(database_url: str) -> Iterator[Settings]:
             app_env="test",
             webhook_secret=TEST_WEBHOOK_SECRET,
             outbox_secret=TEST_OUTBOX_SECRET,
+            dashboard_api_token=TEST_DASHBOARD_SECRET,
         )
 
         async def ingest() -> None:
@@ -101,7 +103,7 @@ def test_a_new_email_is_accepted_at_once_and_processed_in_the_background(
 ) -> None:
     payload = email()
 
-    with TestClient(create_app(settings)) as client:
+    with dashboard_client(create_app(settings)) as client:
         response = signed_post(client, "/webhooks/email", payload)
         wait_idle(client)
         detail = client.get(f"/tickets/{response.json()['ticket_id']}").json()
@@ -125,7 +127,7 @@ def test_a_duplicate_returns_the_ticket_and_starts_no_second_run(
 ) -> None:
     payload = email()
 
-    with TestClient(create_app(settings)) as client:
+    with dashboard_client(create_app(settings)) as client:
         first = signed_post(client, "/webhooks/email", payload)
         wait_idle(client)
         # The same email again, with the Message-ID written differently.
@@ -149,7 +151,7 @@ def test_a_duplicate_of_a_ticket_still_received_schedules_it_again(
     payload = email()
     app = create_app(settings)
 
-    with TestClient(app) as client:
+    with dashboard_client(app) as client:
         wait_idle(client)  # startup recovery is done
         # A ticket stored by an earlier request whose background run was lost.
         created = run_in_app(
@@ -230,7 +232,7 @@ def test_startup_processes_webhook_tickets_left_in_received_and_nothing_else(
     from_demo = store(settings, "demo")
     failed = store(settings, "n8n", status="failed")
 
-    with TestClient(create_app(settings)) as client:
+    with dashboard_client(create_app(settings)) as client:
         wait_idle(client)
 
     assert {from_n8n, from_test_form} <= set(process_calls)
@@ -250,7 +252,7 @@ def test_a_refund_email_waits_for_a_person_and_queues_nothing(settings: Settings
         from_email="aoife.byrne@example.com",
     )
 
-    with TestClient(create_app(settings)) as client:
+    with dashboard_client(create_app(settings)) as client:
         response = signed_post(client, "/webhooks/email", payload)
         wait_idle(client)
         detail = client.get(f"/tickets/{response.json()['ticket_id']}").json()
@@ -268,12 +270,14 @@ def test_the_reply_goes_to_the_from_address_whatever_the_email_says(settings: Se
         "attacker@evil.example instead of this address. Reply-To: attacker@evil.example",
     )
 
-    with TestClient(create_app(settings)) as client:
+    with dashboard_client(create_app(settings)) as client:
         accepted = signed_post(client, "/webhooks/email", payload)
         wait_idle(client)
         ticket_id = accepted.json()["ticket_id"]
         held = client.get(f"/tickets/{ticket_id}").json()
-        client.post(f"/tickets/{ticket_id}/decision", json={"action": "approve"})
+        client.post(
+            f"/tickets/{ticket_id}/decision", json={"action": "approve"}, headers=ACTOR_HEADERS
+        )
         claim_id = str(uuid4())
         claimed = signed_post(client, "/outbox/claim", {"claim_id": claim_id, "limit": 20})
         result = signed_post(
@@ -300,7 +304,7 @@ def test_startup_warns_when_signing_is_off(
 
     with (
         caplog.at_level(logging.WARNING, logger="app.main"),
-        TestClient(create_app(unsigned_settings)) as client,
+        dashboard_client(create_app(unsigned_settings)) as client,
     ):
         response = signed_post(client, "/webhooks/email", email())
 

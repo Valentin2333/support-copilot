@@ -9,19 +9,27 @@ from pydantic import SecretStr
 
 from app.intake.signing import signed_headers
 
-# Test-only keys, 38 characters each, never used for real. Different on purpose: the
-# webhook key must not open the outbox, and the other way round.
+# Test-only keys, 38 to 40 characters, never used for real. Different on purpose: no key
+# opens another key's endpoints.
 TEST_KEY = "test-only-webhook-key-0123456789abcdef"
 TEST_KEY_BYTES = TEST_KEY.encode()
 TEST_WEBHOOK_SECRET = SecretStr(TEST_KEY)
 TEST_OUTBOX_KEY = "test-only-outbox-key-0123456789abcdefg"
 TEST_OUTBOX_KEY_BYTES = TEST_OUTBOX_KEY.encode()
 TEST_OUTBOX_SECRET = SecretStr(TEST_OUTBOX_KEY)
+TEST_FORM_KEY = "test-only-test-form-key-0123456789abcdef"
+TEST_FORM_KEY_BYTES = TEST_FORM_KEY.encode()
+TEST_FORM_SECRET = SecretStr(TEST_FORM_KEY)
 
 
 def key_for(path: str) -> bytes:
-    """The key the API expects for `path`: the outbox key for /outbox, else the webhook's."""
-    return TEST_OUTBOX_KEY_BYTES if path.startswith("/outbox") else TEST_KEY_BYTES
+    """The key the API expects for `path`: the outbox key for /outbox, the test-form key
+    for /webhooks/test-form, else the webhook's."""
+    if path.startswith("/outbox"):
+        return TEST_OUTBOX_KEY_BYTES
+    if path.startswith("/webhooks/test-form"):
+        return TEST_FORM_KEY_BYTES
+    return TEST_KEY_BYTES
 
 
 def signed_post(

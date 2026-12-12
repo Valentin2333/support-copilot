@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.main import create_app
 from app.orders.provider import SeedOrdersProvider, normalize_order_number
+from tests.dashboard import TEST_DASHBOARD_SECRET, dashboard_client
 
 UNREACHABLE_DATABASE_URL = "postgresql://nobody:nothing@127.0.0.1:1/nowhere"
 
@@ -20,7 +21,12 @@ def provider() -> SeedOrdersProvider:
 @pytest.fixture
 def client() -> TestClient:
     # No `with`: the lifespan (database pool, agent) is not needed for these endpoints.
-    return TestClient(create_app(Settings(database_url=UNREACHABLE_DATABASE_URL, llm_mock=True)))
+    settings = Settings(
+        database_url=UNREACHABLE_DATABASE_URL,
+        llm_mock=True,
+        dashboard_api_token=TEST_DASHBOARD_SECRET,
+    )
+    return dashboard_client(create_app(settings))
 
 
 @pytest.mark.parametrize(

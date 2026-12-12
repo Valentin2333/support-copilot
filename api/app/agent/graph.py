@@ -142,10 +142,11 @@ class TicketAgent:
         self,
         ticket_id: str,
         decision: HumanDecision,
-        decided_by: str = "staff",
+        decided_by: str,
         decided_at: datetime | None = None,
     ) -> AgentOutcome:
-        """Continue a paused run with the staff decision and finish it."""
+        """Continue a paused run with a person's decision and finish it. `decided_by` is
+        who decided (the operator's name the dashboard sends)."""
         config = thread_config(ticket_id)
         snapshot = await self.graph.aget_state(config)
         if "human_approval" not in snapshot.next:

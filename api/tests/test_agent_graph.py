@@ -28,6 +28,8 @@ from app.orders.provider import SeedOrdersProvider
 from app.rag.search import PolicyHit
 from tests.fakes import POLICY_HITS, ScriptedChat, fixed_search
 
+OPERATOR = "Test Operator"
+
 
 def make_agent(chat: Any = None, threshold: float = 0.85) -> TicketAgent:
     deps = AgentDeps(
@@ -88,7 +90,7 @@ async def test_refund_waits_for_approval_then_approve_sends_the_draft() -> None:
     assert paused.state.get("final_reply") is None
     assert not promises_money(paused.state["draft_reply"])
 
-    done = await agent.resume("ticket-1", HumanDecision(action="approve", note="fine"))
+    done = await agent.resume("ticket-1", HumanDecision(action="approve", note="fine"), OPERATOR)
 
     assert done.status == "approved"
     assert done.state["final_reply"] == paused.state["draft_reply"]
@@ -99,7 +101,7 @@ async def test_refund_waits_for_approval_then_approve_sends_the_draft() -> None:
         "reply_text": None,
         "note": "fine",
     }
-    assert decision["decided_by"] == "staff"
+    assert decision["decided_by"] == OPERATOR
     assert datetime.fromisoformat(decision["decided_at"]).tzinfo is not None
 
 
@@ -108,7 +110,8 @@ async def test_edit_sends_the_edited_reply() -> None:
     agent = make_agent()
     await agent.start(REFUND)
 
-    done = await agent.resume("ticket-1", HumanDecision(action="edit", reply_text="Edited."))
+    edit = HumanDecision(action="edit", reply_text="Edited.")
+    done = await agent.resume("ticket-1", edit, OPERATOR)
 
     assert done.status == "approved"
     assert done.state["final_reply"] == "Edited."
@@ -119,12 +122,12 @@ async def test_reject_sends_nothing_and_a_second_decision_is_refused() -> None:
     agent = make_agent()
     await agent.start(REFUND)
 
-    done = await agent.resume("ticket-1", HumanDecision(action="reject"))
+    done = await agent.resume("ticket-1", HumanDecision(action="reject"), OPERATOR)
 
     assert done.status == "rejected"
     assert done.state["final_reply"] is None
     with pytest.raises(NotAwaitingApproval):
-        await agent.resume("ticket-1", HumanDecision(action="approve"))
+        await agent.resume("ticket-1", HumanDecision(action="approve"), OPERATOR)
 
 
 @pytest.mark.asyncio
@@ -133,7 +136,7 @@ async def test_resume_on_a_finished_ticket_is_refused() -> None:
     await agent.start(ORDER_STATUS)
 
     with pytest.raises(NotAwaitingApproval):
-        await agent.resume("ticket-1", HumanDecision(action="approve"))
+        await agent.resume("ticket-1", HumanDecision(action="approve"), OPERATOR)
 
 
 @pytest.mark.asyncio
@@ -554,7 +557,7 @@ async def test_a_run_that_stopped_after_the_decision_is_completed_not_redecided(
     await agent.start(REFUND)
     payload = ResumePayload(
         decision=HumanDecision(action="approve", note="first"),
-        decided_by="staff",
+        decided_by=OPERATOR,
         decided_at=datetime.now(UTC),
     )
     config = thread_config("ticket-1")
@@ -565,7 +568,7 @@ async def test_a_run_that_stopped_after_the_decision_is_completed_not_redecided(
     with pytest.raises(RuntimeError, match="stopped before finishing"):
         await agent.outcome("ticket-1")
     with pytest.raises(NotAwaitingApproval):  # a second decision is refused
-        await agent.resume("ticket-1", HumanDecision(action="reject"))
+        await agent.resume("ticket-1", HumanDecision(action="reject"), OPERATOR)
 
     done = await agent.finish("ticket-1")
 

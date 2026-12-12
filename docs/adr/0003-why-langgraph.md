@@ -160,7 +160,7 @@ Concurrency and failure:
 TicketAgent(deps: AgentDeps, checkpointer: BaseCheckpointSaver | None = None)
 await agent.start(ticket: TicketInput) -> AgentOutcome            # status + full state
 await agent.resume(ticket_id: str, decision: HumanDecision,
-                   decided_by: str = "staff", decided_at: datetime | None = None) -> AgentOutcome
+                   decided_by: str, decided_at: datetime | None = None) -> AgentOutcome
 await agent.finish(ticket_id: str) -> AgentOutcome   # completes a run whose decision is recorded
 AgentDeps(chat: StructuredChat, orders: OrdersProvider,
           search_policies: Callable[[str, int], Awaitable[list[PolicyHit]]],
@@ -173,7 +173,7 @@ await ChatClient(settings).complete(task=..., messages=..., output_model=..., mo
 # Tickets (the signed webhook calls the first two)
 await create_ticket(pool, NewTicket) -> CreateTicketResult        # .ticket, .created
 await process_ticket(pool, agent, ticket_id) -> Ticket
-await decide_ticket(pool, agent, ticket_id, HumanDecision, decided_by="staff") -> Ticket
+await decide_ticket(pool, agent, ticket_id, HumanDecision, decided_by=actor) -> Ticket
 ```
 
 HTTP: `GET /tickets` (`status`, `category`, `approval_required`, `q`, `limit` 1 to 100, `cursor`), `GET /tickets/{id}`, `POST /tickets/{id}/decision` with `{action: approve|edit|reject, reply_text?, note?}` (`reply_text` is required for `edit` and rejected otherwise; 404 unknown ticket, 409 not awaiting approval or already decided, 422 invalid body, 503 database or agent state unavailable). There is no public endpoint that creates tickets.
@@ -191,5 +191,5 @@ HTTP: `GET /tickets` (`status`, `category`, `approval_required`, `q`, `limit` 1 
 - Every ticket goes through the same auditable steps, and the dashboard can show why a ticket waits (reason codes), what the agent looked up (tool calls) and which policy text it relied on (citations with hashes).
 - Most tickets wait for a person: in the 10 demo tickets, 2 are auto-approved (an order status and a product FAQ question). Auto-sent replies are templated and therefore plainer than a model's draft; that is the price of the guarantee. The eval suite (milestone 4) will measure how often the composer and the gate are too strict.
 - Mock mode tests the graph, the gate, persistence and the API without a key. It says nothing about classification or reply quality with a real model; evals do.
-- Known limits: `decided_by` is the placeholder `staff` until the dashboard has authentication. A process that dies mid-run leaves a ticket in `processing`; there is no sweeper yet. Replies are stored, not emailed. Text search uses `ILIKE` without an index (add `pg_trgm` if the table grows). Checkpoints are never pruned. The resume path holds one pooled connection for the row lock while the checkpointer borrows another, so very many simultaneous decisions could exhaust the pool of 10. LiteLLM's bundled cost map has no entry for most OpenRouter chat models, so milestone 5 will need OpenRouter's own usage accounting for cost.
+- Known limits: `decided_by` was the placeholder `staff` until the dashboard had authentication; since [ADR 0007](0007-dashboard-access.md) every caller names the decider (the operator's name from the `X-Copilot-Actor` header), and decisions made before it keep `staff`. A process that dies mid-run leaves a ticket in `processing`; there is no sweeper yet. Replies are stored, not emailed. Text search uses `ILIKE` without an index (add `pg_trgm` if the table grows). Checkpoints are never pruned. The resume path holds one pooled connection for the row lock while the checkpointer borrows another, so very many simultaneous decisions could exhaust the pool of 10. LiteLLM's bundled cost map has no entry for most OpenRouter chat models, so milestone 5 will need OpenRouter's own usage accounting for cost.
 - New environment variables: `LLM_MODEL` and `AUTO_APPROVE_THRESHOLD`.

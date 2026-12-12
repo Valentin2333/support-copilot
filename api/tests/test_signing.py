@@ -30,6 +30,8 @@ from app.intake.signing import (
 )
 from app.main import create_app
 from tests.signed import (
+    TEST_FORM_KEY_BYTES,
+    TEST_FORM_SECRET,
     TEST_KEY,
     TEST_KEY_BYTES,
     TEST_OUTBOX_KEY_BYTES,
@@ -136,6 +138,21 @@ def test_each_endpoint_group_has_its_own_secret() -> None:
 
     assert signing_secret(both, "webhook") == TEST_KEY.encode()
     assert signing_secret(both, "outbox") == TEST_OUTBOX_KEY_BYTES
+
+
+@pytest.mark.parametrize("other", ["webhook_secret", "outbox_secret", "dashboard_api_token"])
+def test_the_test_form_secret_must_differ_from_every_other_credential(other: str) -> None:
+    """The dashboard's server holds it: it must not double as n8n's or as the token."""
+    distinct = Settings(
+        webhook_secret=TEST_WEBHOOK_SECRET,
+        outbox_secret=TEST_OUTBOX_SECRET,
+        test_form_secret=TEST_FORM_SECRET,
+        dashboard_api_token=None,
+    )
+    reused = distinct.model_copy(update={other: TEST_FORM_SECRET})
+
+    assert signing_secret(distinct, "test_form") == TEST_FORM_KEY_BYTES
+    assert signing_secret(reused, "test_form") is None
 
 
 def test_rejections_are_logged_at_most_once_per_interval(

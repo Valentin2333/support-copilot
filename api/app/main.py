@@ -11,7 +11,9 @@ from psycopg_pool import AsyncConnectionPool
 from app.agent.factory import create_ticket_agent
 from app.analytics.routes import router as reports_router
 from app.analytics.scheduler import WeeklyReportScheduler, run_nightly_reports
+from app.auth.dashboard import TOKEN_VARIABLE, dashboard_token
 from app.config import Settings, get_settings
+from app.dashboard.routes import router as dashboard_router
 from app.db import create_pool
 from app.health import LivenessResponse, ReadinessResponse, check_readiness
 from app.intake.routes import router as intake_router
@@ -45,6 +47,7 @@ def create_app(
         runner = IntakeRunner(pool, app.state.agent, settings.intake_max_concurrency)
         app.state.intake = runner
         warn_if_signing_is_off(settings)
+        warn_if_dashboard_access_is_off(settings)
         reports = start_report_scheduler(settings, pool)
         app.state.report_scheduler = reports
         try:
@@ -60,7 +63,17 @@ def create_app(
                 await reports.close()
             await pool.close()
 
-    app = FastAPI(title="Support Copilot API", version="0.1.0", lifespan=lifespan)
+    # The interactive docs and the schema are for developers. In production the API is
+    # reached by the dashboard's server and n8n only, so they are not served there.
+    docs_on = settings.app_env != "production"
+    app = FastAPI(
+        title="Support Copilot API",
+        version="0.1.0",
+        lifespan=lifespan,
+        docs_url="/docs" if docs_on else None,
+        redoc_url="/redoc" if docs_on else None,
+        openapi_url="/openapi.json" if docs_on else None,
+    )
     app.state.settings = settings
     app.state.orders_provider = orders
     app.add_api_route("/health", liveness, methods=["GET"], tags=["health"])
@@ -71,13 +84,17 @@ def create_app(
         tags=["health"],
         responses={status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ReadinessResponse}},
     )
+    # Dashboard routers: each requires the dashboard's service token (app/auth/dashboard.py).
     app.include_router(policies_router)
     app.include_router(tickets_router)
     app.include_router(stats_router)
     app.include_router(reports_router)
+    app.include_router(mock_shopify_router)
+    app.include_router(dashboard_router)
+    # Signed routers: each requires an HMAC signature (app/intake/signing.py).
     app.include_router(intake_router)
     app.include_router(outbox_router)
-    app.include_router(mock_shopify_router)
+    # /health and /health/ready above are the only public routes.
     return app
 
 
@@ -106,6 +123,16 @@ def warn_if_signing_is_off(settings: Settings) -> None:
                 MIN_SECRET_CHARS,
                 key,
             )
+
+
+def warn_if_dashboard_access_is_off(settings: Settings) -> None:
+    if dashboard_token(settings) is None:
+        logger.warning(
+            "%s is unset, shorter than %d characters or equal to a signing secret: the "
+            "dashboard endpoints answer 503 until it is set",
+            TOKEN_VARIABLE,
+            MIN_SECRET_CHARS,
+        )
 
 
 async def liveness() -> LivenessResponse:

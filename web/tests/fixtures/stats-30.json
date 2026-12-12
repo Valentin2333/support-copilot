@@ -1,0 +1,362 @@
+{
+  "window": { "days": 30, "since": "2026-11-13T00:00:00Z", "until": "2026-12-12T01:43:15.153067Z" },
+  "tickets": {
+    "total": 794,
+    "by_status": {
+      "approved": 141,
+      "auto_approved": 221,
+      "awaiting_approval": 294,
+      "failed": 5,
+      "received": 78,
+      "rejected": 55
+    },
+    "by_category": {
+      "product_question": 107,
+      "order_status": 209,
+      "return": 7,
+      "complaint": 1,
+      "other": 17,
+      "refund": 370,
+      "unclassified": 83
+    },
+    "by_reply_status": { "none": 794 }
+  },
+  "approvals": {
+    "auto_approved": 221,
+    "approved": 77,
+    "edited": 64,
+    "rejected": 55,
+    "pending": 294,
+    "approval_rate": 0.86810551558753,
+    "auto_approval_rate": 0.3108298171589311,
+    "edit_rate": 0.32653061224489793,
+    "rejection_rate": 0.28061224489795916,
+    "turnaround_p50_s": 0.2490715,
+    "turnaround_p95_s": 0.712233
+  },
+  "llm": {
+    "calls": 192,
+    "mock_calls": 472,
+    "mock_estimated_tokens": 254211,
+    "error_rate": 0.3333333333333333,
+    "timeout_rate": 0.16666666666666666,
+    "fallback_rate": 0.0,
+    "latency_p50_ms": 5.0,
+    "latency_p95_ms": 30000.0,
+    "prompt_tokens": 3840,
+    "completion_tokens": 1920,
+    "total_tokens": 5760,
+    "cost_usd": 0.0039504,
+    "calls_without_cost": 64,
+    "tickets_with_calls": 64,
+    "cost_per_ticket_usd": 0.000061725,
+    "by_model": [
+      {
+        "model": "mock/deterministic-v1",
+        "provider": "mock",
+        "is_mock": true,
+        "calls": 294,
+        "errors": 0,
+        "timeouts": 0,
+        "fallbacks": 0,
+        "prompt_tokens": 226967,
+        "completion_tokens": 20949,
+        "total_tokens": 247916,
+        "cost_usd": 0.0,
+        "calls_without_cost": 0,
+        "latency_p50_ms": 0.0,
+        "latency_p95_ms": 0.0
+      },
+      {
+        "model": "mock/lexical-hash-v1",
+        "provider": "mock",
+        "is_mock": true,
+        "calls": 178,
+        "errors": 0,
+        "timeouts": 0,
+        "fallbacks": 0,
+        "prompt_tokens": 6295,
+        "completion_tokens": 0,
+        "total_tokens": 6295,
+        "cost_usd": 0.0,
+        "calls_without_cost": 0,
+        "latency_p50_ms": 0.0,
+        "latency_p95_ms": 1.0
+      },
+      {
+        "model": "openrouter/a",
+        "provider": null,
+        "is_mock": false,
+        "calls": 96,
+        "errors": 0,
+        "timeouts": 32,
+        "fallbacks": 0,
+        "prompt_tokens": 3200,
+        "completion_tokens": 640,
+        "total_tokens": 3840,
+        "cost_usd": 0.0039504,
+        "calls_without_cost": 0,
+        "latency_p50_ms": 120.0,
+        "latency_p95_ms": 30000.0
+      },
+      {
+        "model": "openrouter/test/main",
+        "provider": "openrouter",
+        "is_mock": false,
+        "calls": 96,
+        "errors": 64,
+        "timeouts": 0,
+        "fallbacks": 0,
+        "prompt_tokens": 640,
+        "completion_tokens": 1280,
+        "total_tokens": 1920,
+        "cost_usd": 0.0,
+        "calls_without_cost": 64,
+        "latency_p50_ms": 2.5,
+        "latency_p95_ms": 6.25
+      }
+    ]
+  },
+  "daily": [
+    {
+      "day": "2026-11-13",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-11-14",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-11-15",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-11-16",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-11-17",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-11-18",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-11-19",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-11-20",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-11-21",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-11-22",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-11-23",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-11-24",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-11-25",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-11-26",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-11-27",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-11-28",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-11-29",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-11-30",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-12-01",
+      "tickets": 160,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": 1.0
+    },
+    {
+      "day": "2026-12-02",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-12-03",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-12-04",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-12-05",
+      "tickets": 0,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": null
+    },
+    {
+      "day": "2026-12-06",
+      "tickets": 8,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": 1.0
+    },
+    {
+      "day": "2026-12-07",
+      "tickets": 14,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": 1.0
+    },
+    {
+      "day": "2026-12-08",
+      "tickets": 14,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": 1.0
+    },
+    {
+      "day": "2026-12-09",
+      "tickets": 13,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": 1.0
+    },
+    {
+      "day": "2026-12-10",
+      "tickets": 14,
+      "llm_calls": 0,
+      "mock_calls": 0,
+      "cost_usd": 0.0,
+      "approval_rate": 1.0
+    },
+    {
+      "day": "2026-12-11",
+      "tickets": 435,
+      "llm_calls": 156,
+      "mock_calls": 283,
+      "cost_usd": 0.0032097,
+      "approval_rate": 0.8319327731092437
+    },
+    {
+      "day": "2026-12-12",
+      "tickets": 136,
+      "llm_calls": 36,
+      "mock_calls": 189,
+      "cost_usd": 0.0007407,
+      "approval_rate": 0.8
+    }
+  ]
+}

@@ -18,7 +18,6 @@ from uuid import UUID, uuid4
 import psycopg
 import pytest
 import pytest_asyncio
-from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 from pydantic import SecretStr
@@ -37,6 +36,7 @@ from app.rag.ingest import ingest_policies
 from app.stats.queries import collect_stats
 from app.tickets import service
 from app.tickets.models import NewTicket
+from tests.dashboard import TEST_DASHBOARD_SECRET, dashboard_client
 
 pytestmark = pytest.mark.integration
 
@@ -46,7 +46,12 @@ TICKET_BODY = "Hi, when will order #1042 arrive? My card ends in 4242. Thanks, Z
 
 @pytest.fixture(scope="module")
 def mock_settings(database_url: str) -> Settings:
-    return Settings(database_url=database_url, llm_mock=True, app_env="test")
+    return Settings(
+        database_url=database_url,
+        llm_mock=True,
+        app_env="test",
+        dashboard_api_token=TEST_DASHBOARD_SECRET,
+    )
 
 
 @pytest.fixture(scope="module")
@@ -205,7 +210,7 @@ def test_ticket_detail_and_list_show_llm_usage_without_storing_text(
 
     ticket_id = asyncio.run(process())
 
-    with TestClient(create_app(prepared_database)) as client:
+    with dashboard_client(create_app(prepared_database)) as client:
         detail = client.get(f"/tickets/{ticket_id}").json()
         listed = client.get("/tickets", params={"q": "order #1042", "limit": 100}).json()
         rows = asyncio.run(logged_rows(prepared_database.database_url, ticket_id))
@@ -469,7 +474,7 @@ async def test_stats_against_seeded_rows(rollback_conn: psycopg.AsyncConnection[
 
 
 def test_stats_endpoint(prepared_database: Settings) -> None:
-    with TestClient(create_app(prepared_database)) as client:
+    with dashboard_client(create_app(prepared_database)) as client:
         response = client.get("/stats", params={"days": 3})
         default = client.get("/stats")
 

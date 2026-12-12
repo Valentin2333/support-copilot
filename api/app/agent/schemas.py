@@ -23,6 +23,13 @@ AUTO_APPROVABLE_CATEGORIES: frozenset[Category] = frozenset({"order_status", "pr
 # Categories for which the agent looks up an order even if the ticket names none.
 ORDER_CATEGORIES: frozenset[Category] = frozenset({"order_status", "refund", "return", "complaint"})
 
+# The order tools' names and their "nothing found" results, as recorded in tool_calls.
+# The ticket detail reads them back (app/tickets/models.py `order_lookup_result`).
+LOOKUP_ORDER_TOOL = "lookup_order"
+FIND_ORDERS_TOOL = "find_orders_by_email"
+ORDER_NOT_FOUND_RESULT = "not found"
+NO_ORDERS_RESULT = "no orders"
+
 ApprovalReason = Literal[
     "refund_request",  # classified as a refund request
     "money_in_ticket",  # the ticket mentions refunds, discounts, credits, amounts...

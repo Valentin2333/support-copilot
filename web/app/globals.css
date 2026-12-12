@@ -1,0 +1,578 @@
+/*
+ * Design tokens for the Support Copilot dashboard: transcribed from docs/DESIGN.md
+ * section 11, which is the source of truth. Do not add values here without adding them
+ * there first. Tailwind's default colors, type sizes, radii and shadows are reset, so only
+ * these tokens compile into utilities.
+ */
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+
+  /* primitives: never referenced from components */
+  --p-neutral-0: #ffffff;
+  --p-neutral-25: #fafaf8;
+  --p-neutral-50: #f6f6f3;
+  --p-neutral-100: #eeeeea;
+  --p-neutral-200: #deddd7;
+  --p-neutral-300: #c9c7c0;
+  --p-neutral-400: #a3a098;
+  --p-neutral-450: #8c8981;
+  --p-neutral-500: #7a776f;
+  --p-neutral-600: #605d56;
+  --p-neutral-700: #4a4843;
+  --p-neutral-800: #2e2d2a;
+  --p-neutral-900: #1c1b19;
+  --p-petrol-50: #eef6f7;
+  --p-petrol-100: #d5eaec;
+  --p-petrol-200: #a9d3d8;
+  --p-petrol-600: #136b78;
+  --p-petrol-700: #0e5762;
+  --p-petrol-800: #0b4650;
+  --p-green-50: #edf7ef;
+  --p-green-200: #b7dfc0;
+  --p-green-600: #23813f;
+  --p-green-700: #1d6b34;
+  --p-amber-50: #fdf5e3;
+  --p-amber-200: #f0d592;
+  --p-amber-700: #9a6407;
+  --p-amber-800: #7a4e05;
+  --p-orange-50: #fdf0e8;
+  --p-orange-200: #f3c4a6;
+  --p-orange-600: #c2521a;
+  --p-orange-800: #8a3510;
+  --p-red-50: #fcedec;
+  --p-red-200: #f1bdb8;
+  --p-red-600: #c0362c;
+  --p-red-700: #a3231b;
+  --p-red-800: #86190f;
+  --p-blue-50: #edf3fb;
+  --p-blue-200: #bcd3f0;
+  --p-blue-600: #2f62a8;
+  --p-blue-700: #1f4f8f;
+  --p-ochre-600: #a86a12;
+  --p-plum-600: #7b4b94;
+  --p-steel-600: #3f6ba6;
+  --p-olive-600: #5f7425;
+  --p-terracotta-600: #b04a35;
+
+  /* layers */
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-topbar: 20;
+  --z-popover: 30;
+  --z-scrim: 40;
+  --z-dialog: 50;
+  --z-toast: 60;
+  --z-tooltip: 70;
+  --z-skiplink: 80;
+
+  /* component sizes named in DESIGN.md but not in its token block (15.5 dialogs, 12.1
+     drawer, 14.11 toasts, 13 test-email aside); kept here so no component hard-codes them */
+  --size-dialog-sm: 27.5rem;
+  --size-dialog-md: 35rem;
+  --size-drawer: 17.5rem;
+  --size-toast: 25rem;
+  --size-aside: 17.5rem;
+  --size-tooltip: 16rem;
+  --size-chart: 12.5rem; /* chart plot height, 200 px (DESIGN 19.2) */
+
+  /* motion durations (section 23) */
+  --duration-fast: 120ms;
+  --duration-base: 160ms;
+  --duration-slow: 220ms;
+  --duration-exit: 140ms;
+}
+
+@theme {
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+
+  /* surfaces */
+  --color-canvas: var(--p-neutral-50);
+  --color-surface: var(--p-neutral-0);
+  --color-surface-sunken: var(--p-neutral-50);
+  --color-surface-hover: var(--p-neutral-50);
+  --color-surface-hover-canvas: var(--p-neutral-100);
+  --color-surface-selected: var(--p-petrol-50);
+  --color-surface-inverse: var(--p-neutral-900);
+  --color-skeleton: var(--p-neutral-100);
+  --color-scrim: rgb(28 27 25 / 0.4);
+
+  /* text and icons */
+  --color-fg: var(--p-neutral-900);
+  --color-fg-secondary: var(--p-neutral-700);
+  --color-fg-tertiary: var(--p-neutral-600);
+  --color-fg-disabled: var(--p-neutral-400);
+  --color-fg-inverse: var(--p-neutral-0);
+  --color-fg-accent: var(--p-petrol-700);
+  --color-fg-on-accent-subtle: var(--p-petrol-800);
+  --color-icon: var(--p-neutral-500);
+
+  /* lines */
+  --color-line: var(--p-neutral-200);
+  --color-line-strong: var(--p-neutral-300);
+  --color-line-control: var(--p-neutral-450);
+  --color-focus: var(--p-petrol-600);
+
+  /* accent */
+  --color-accent: var(--p-petrol-600);
+  --color-accent-hover: var(--p-petrol-700);
+  --color-accent-pressed: var(--p-petrol-800);
+  --color-accent-subtle: var(--p-petrol-50);
+  --color-accent-muted: var(--p-petrol-100);
+
+  /* tones */
+  --color-success-fg: var(--p-green-700);
+  --color-success-icon: var(--p-green-600);
+  --color-success-bg: var(--p-green-50);
+  --color-success-line: var(--p-green-200);
+  --color-attention-fg: var(--p-amber-800);
+  --color-attention-icon: var(--p-amber-700);
+  --color-attention-bg: var(--p-amber-50);
+  --color-attention-line: var(--p-amber-200);
+  --color-money-fg: var(--p-orange-800);
+  --color-money-icon: var(--p-orange-600);
+  --color-money-bg: var(--p-orange-50);
+  --color-money-line: var(--p-orange-200);
+  --color-danger-fg: var(--p-red-700);
+  --color-danger-icon: var(--p-red-600);
+  --color-danger-bg: var(--p-red-50);
+  --color-danger-line: var(--p-red-200);
+  --color-info-fg: var(--p-blue-700);
+  --color-info-icon: var(--p-blue-600);
+  --color-info-bg: var(--p-blue-50);
+  --color-info-line: var(--p-blue-200);
+  --color-neutral-fg: var(--p-neutral-700);
+  --color-neutral-icon: var(--p-neutral-500);
+  --color-neutral-bg: var(--p-neutral-100);
+  --color-neutral-line: var(--p-neutral-200);
+  --color-danger-solid: var(--p-red-700);
+  --color-danger-solid-hover: var(--p-red-800);
+  --color-money-rule: var(--p-orange-600);
+  --color-danger-rule: var(--p-red-600);
+  --color-attention-rule: var(--p-amber-700);
+
+  /* confidence */
+  --color-confidence-high: var(--p-petrol-600);
+  --color-confidence-medium: var(--p-neutral-600);
+  --color-confidence-low: var(--p-amber-700);
+  --color-confidence-track: var(--p-neutral-200);
+  --color-confidence-threshold: var(--p-neutral-900);
+
+  /* data viz and categories */
+  --color-viz-1: var(--p-petrol-600);
+  --color-viz-2: var(--p-ochre-600);
+  --color-viz-3: var(--p-plum-600);
+  --color-viz-4: var(--p-steel-600);
+  --color-viz-5: var(--p-olive-600);
+  --color-viz-6: var(--p-terracotta-600);
+  --color-viz-grid: var(--p-neutral-200);
+  --color-viz-axis: var(--p-neutral-500);
+  --color-cat-order-status: var(--p-steel-600);
+  --color-cat-refund: var(--p-terracotta-600);
+  --color-cat-return: var(--p-ochre-600);
+  --color-cat-product-question: var(--p-petrol-600);
+  --color-cat-complaint: var(--p-plum-600);
+  --color-cat-other: var(--p-neutral-500);
+  --color-cat-unclassified: var(--p-neutral-500);
+
+  /* type */
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-small: 0.8125rem;
+  --text-small--line-height: 1.125rem;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.25rem;
+  --text-prose: 1rem;
+  --text-prose--line-height: 1.625rem;
+  --text-heading: 1rem;
+  --text-heading--line-height: 1.5rem;
+  --text-heading--font-weight: 600;
+  --text-title: 1.125rem;
+  --text-title--line-height: 1.625rem;
+  --text-title--font-weight: 600;
+  --text-title--letter-spacing: -0.005em;
+  --text-page: 1.25rem;
+  --text-page--line-height: 1.75rem;
+  --text-page--font-weight: 600;
+  --text-page--letter-spacing: -0.01em;
+  --text-metric: 1.5rem;
+  --text-metric--line-height: 2rem;
+  --text-metric--font-weight: 500;
+  --text-metric--letter-spacing: -0.01em;
+
+  /* radius */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-full: 9999px;
+
+  /* shadows */
+  --shadow-popover: 0 1px 2px rgb(28 27 25 / 0.06), 0 4px 12px rgb(28 27 25 / 0.1);
+  --shadow-dialog: 0 2px 4px rgb(28 27 25 / 0.06), 0 16px 40px rgb(28 27 25 / 0.18);
+
+  /* spacing: default --spacing (0.25rem) is kept; named sizes */
+  --spacing-sidebar: 14rem;
+  --spacing-queue: 24rem;
+  --spacing-queue-wide: 26.25rem;
+  --spacing-rail: 20rem;
+  --spacing-topbar: 3.5rem;
+  --spacing-row: 2.25rem;
+  --spacing-control-sm: 1.75rem;
+  --spacing-control: 2rem;
+  --spacing-control-lg: 2.5rem;
+  --spacing-touch: 2.75rem;
+
+  /* containers (defaults kept; these are added) */
+  --container-auth: 22.5rem;
+  --container-form: 36rem;
+  --container-reading: 42rem;
+  --container-split: 60rem;
+  --container-page: 80rem;
+
+  /* breakpoints: Tailwind defaults except 2xl, moved to 1440 px */
+  --breakpoint-2xl: 90rem;
+
+  /* easing */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-standard: cubic-bezier(0.2, 0, 0.2, 1);
+}
+
+@theme inline {
+  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* Landscape phones: below 480 px of height the decision bar stops being sticky (DESIGN 13). */
+@custom-variant short (@media (max-height: 30rem));
+
+/* Key caps and key mentions: only on wide screens with a fine pointer (DESIGN 22.4, D-35). */
+@custom-variant keys (@media (min-width: 80rem) and (pointer: fine));
+
+/* Queue row category (DESIGN 14.8, D-46): shown only when at least about five characters and
+   the ellipsis fit (2.5rem, spacing step 10); otherwise hidden rather than cut to "R…". */
+@custom-variant category-fits (@container category (min-width: 2.5rem));
+
+/* Sign-in: vertically centered only when there is room (DESIGN 21.1). */
+@custom-variant tall (@media (min-height: 37.5rem));
+
+/* The app's usable height: the viewport minus the demo banner, if any. */
+@utility h-app {
+  height: calc(100dvh - var(--banner-height, 0px));
+}
+
+/* Horizontal bar rows: label, bar, value (DESIGN 19). */
+@utility grid-cols-hbar {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+}
+
+/* Main column plus a fixed aside (test email page at >= 1280 px). */
+@utility grid-cols-aside {
+  grid-template-columns: minmax(0, 1fr) var(--size-aside);
+}
+
+@utility category-fit {
+  container: category / inline-size;
+}
+
+@utility top-app {
+  top: var(--banner-height, 0px);
+}
+
+@layer base {
+  html {
+    /* Sticky bars never hide focused content (WCAG 2.4.11): top bar below 1024 px, and the
+       decision bar (set by the ticket page through --decision-bar-height). */
+    scroll-padding-top: var(--spacing-topbar);
+    scroll-padding-bottom: calc(var(--decision-bar-height, 0px) + var(--spacing) * 4);
+  }
+
+  @media (width >= 64rem) {
+    html {
+      scroll-padding-top: 0;
+    }
+  }
+
+  body {
+    @apply bg-canvas font-sans text-body text-fg antialiased;
+    font-feature-settings: "kern";
+  }
+
+  button,
+  [role="button"],
+  a,
+  summary,
+  label[for],
+  select {
+    cursor: pointer;
+  }
+
+  :disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  /* Script-only focus targets (headings, dialog titles, the error summary) are not controls,
+     so they show no ring; screen readers still announce them (DESIGN 22.2, D-39). */
+  [tabindex="-1"]:focus-visible {
+    outline: none;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  ::selection {
+    background-color: var(--color-accent-muted);
+    color: var(--color-fg);
+  }
+}
+
+@layer components {
+  /* Customer and AI text: plain text, line breaks kept, long tokens wrap. */
+  .plain-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+
+  .dialog-size-sm {
+    width: min(var(--size-dialog-sm), 100% - 2rem);
+    max-height: 85dvh;
+  }
+
+  .dialog-size-md {
+    width: min(var(--size-dialog-md), 100% - 2rem);
+    max-height: 85dvh;
+  }
+
+  .drawer-size {
+    width: min(var(--size-drawer), 85vw);
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+  }
+
+  /* Above the mobile decision bar below 768 px; 24 px from the corner above it. */
+  .toast-stack {
+    bottom: calc(var(--decision-bar-height, 0px) + var(--spacing) * 4);
+  }
+
+  @media (width >= 48rem) {
+    .toast-stack {
+      bottom: calc(var(--spacing) * 6);
+    }
+  }
+
+  /* The reply editor grows with its text up to 60% of the viewport, then scrolls. */
+  .reply-editor {
+    field-sizing: content;
+    min-height: calc(12lh + var(--spacing) * 4);
+    max-height: 60vh;
+  }
+
+  /* Customer email collapsed after 20 lines (DESIGN 21.3). */
+  .clamp-20 {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 20;
+    line-clamp: 20;
+    overflow: hidden;
+  }
+
+  /* The decision bar keeps clear of the iPhone home indicator. */
+  .safe-bottom {
+    padding-bottom: max(env(safe-area-inset-bottom), calc(var(--spacing) * 3));
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Skeletons appear only after 200 ms, so near-instant loads do not flash. */
+  .skeleton-region {
+    animation: skeleton-appear 1ms linear 200ms both;
+  }
+
+  .skeleton-block {
+    background-color: var(--color-skeleton);
+    border-radius: var(--radius-sm);
+    animation: skeleton-pulse 1.6s ease-in-out infinite;
+  }
+
+  .spin {
+    animation: spin 800ms linear infinite;
+  }
+
+  /* Native <dialog>: fade and rise on open, fade on close (section 23). */
+  .dialog-motion {
+    opacity: 1;
+    transform: translateY(0);
+    transition:
+      opacity var(--duration-slow) var(--ease-out),
+      transform var(--duration-slow) var(--ease-out),
+      overlay var(--duration-exit) var(--ease-in) allow-discrete,
+      display var(--duration-exit) var(--ease-in) allow-discrete;
+  }
+
+  .dialog-motion:not([open]) {
+    opacity: 0;
+    transform: translateY(0.5rem);
+    transition-duration: var(--duration-exit);
+    transition-timing-function: var(--ease-in);
+  }
+
+  @starting-style {
+    .dialog-motion[open] {
+      opacity: 0;
+      transform: translateY(0.5rem);
+    }
+  }
+
+  .dialog-motion::backdrop {
+    background-color: var(--color-scrim);
+    opacity: 1;
+    transition: opacity var(--duration-slow) var(--ease-out);
+  }
+
+  @starting-style {
+    .dialog-motion[open]::backdrop {
+      opacity: 0;
+    }
+  }
+
+  .drawer-motion {
+    transform: translateX(0);
+    transition:
+      transform var(--duration-slow) var(--ease-out),
+      overlay var(--duration-exit) var(--ease-in) allow-discrete,
+      display var(--duration-exit) var(--ease-in) allow-discrete;
+  }
+
+  .drawer-motion:not([open]) {
+    transform: translateX(-100%);
+    transition-duration: var(--duration-exit);
+  }
+
+  @starting-style {
+    .drawer-motion[open] {
+      transform: translateX(-100%);
+    }
+  }
+
+  .drawer-motion::backdrop {
+    background-color: var(--color-scrim);
+  }
+
+  .toast-motion {
+    animation: toast-in var(--duration-base) var(--ease-out) both;
+  }
+
+  .caret-motion {
+    transition: transform var(--duration-base) var(--ease-standard);
+  }
+
+  .color-motion {
+    transition-property: color, background-color, border-color, outline-color;
+    transition-duration: var(--duration-fast);
+    transition-timing-function: var(--ease-standard);
+  }
+}
+
+@keyframes skeleton-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Reduced motion: no transforms, short fades only; spinner and pulse stop. */
+@media (prefers-reduced-motion: reduce) {
+  .dialog-motion,
+  .dialog-motion:not([open]),
+  .drawer-motion,
+  .drawer-motion:not([open]) {
+    transform: none;
+    transition-property: opacity, overlay, display;
+    transition-duration: var(--duration-fast);
+  }
+
+  @starting-style {
+    .dialog-motion[open],
+    .drawer-motion[open] {
+      transform: none;
+      opacity: 0;
+    }
+  }
+
+  .toast-motion {
+    animation: fade-in var(--duration-fast) linear both;
+  }
+
+  .skeleton-block,
+  .spin {
+    animation: none;
+  }
+
+  .caret-motion,
+  .color-motion {
+    transition: none;
+  }
+}
+
+/* Windows high contrast: keep borders and outlines that carry meaning. */
+@media (forced-colors: active) {
+  .skeleton-block {
+    border: 1px solid CanvasText;
+  }
+}

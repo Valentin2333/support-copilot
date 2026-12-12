@@ -23,7 +23,15 @@ from app.main import create_app
 from app.outbox.models import ResultReport
 from app.outbox.service import reply_subject, short_error
 from app.tickets import process_pending, service
-from tests.signed import TEST_OUTBOX_SECRET, TEST_WEBHOOK_SECRET, signed_post
+from tests.dashboard import ACTOR_HEADERS, TEST_DASHBOARD_SECRET, dashboard_client
+from tests.signed import (
+    TEST_FORM_KEY_BYTES,
+    TEST_FORM_SECRET,
+    TEST_KEY_BYTES,
+    TEST_OUTBOX_SECRET,
+    TEST_WEBHOOK_SECRET,
+    signed_post,
+)
 
 UNREACHABLE_DATABASE_URL = "postgresql://nobody:nothing@127.0.0.1:1/nowhere"
 
@@ -46,11 +54,13 @@ def client() -> TestClient:
             llm_mock=True,
             webhook_secret=TEST_WEBHOOK_SECRET,
             outbox_secret=TEST_OUTBOX_SECRET,
+            test_form_secret=TEST_FORM_SECRET,
+            dashboard_api_token=TEST_DASHBOARD_SECRET,
         )
     )
     app.state.pool = None  # lifespan not started: any database access would fail loudly
     app.state.intake = None
-    return TestClient(app)
+    return dashboard_client(app)
 
 
 # --- POST /webhooks/email payload ---------------------------------------------------
@@ -88,6 +98,7 @@ def client() -> TestClient:
         pytest.param({"received_at": "yesterday"}, id="received_at not a date"),
         pytest.param({"source": "demo"}, id="demo source"),
         pytest.param({"source": "eval"}, id="eval source"),
+        pytest.param({"source": "test_form"}, id="test_form source: it has its own endpoint"),
     ],
 )
 def test_invalid_emails_are_rejected(client: TestClient, change: dict[str, Any]) -> None:
@@ -104,6 +115,41 @@ def test_required_fields(client: TestClient, missing: str) -> None:
 
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["body", missing]
+
+
+# --- POST /webhooks/test-form ---------------------------------------------------------
+
+FORM_EMAIL = {key: value for key, value in VALID_EMAIL.items() if key != "source"}
+
+
+@pytest.mark.parametrize("source", ["test_form", "n8n"])
+def test_the_test_form_payload_has_no_source(client: TestClient, source: str) -> None:
+    """The endpoint sets 'test_form' itself; a source field is refused, not ignored."""
+    response = signed_post(client, "/webhooks/test-form", FORM_EMAIL | {"source": source})
+
+    assert response.status_code == 422
+
+
+def test_each_intake_route_takes_only_its_own_secret(client: TestClient) -> None:
+    n8n_email = signed_post(client, "/webhooks/test-form", FORM_EMAIL, key=TEST_KEY_BYTES)
+    form_email = signed_post(client, "/webhooks/email", VALID_EMAIL, key=TEST_FORM_KEY_BYTES)
+
+    assert (n8n_email.status_code, form_email.status_code) == (401, 401)
+
+
+@pytest.mark.parametrize(
+    "caps", [{"test_form_max_per_hour": 0}, {"test_form_max_per_day": 0}], ids=["hour", "day"]
+)
+def test_a_cap_of_zero_turns_the_test_form_off(client: TestClient, caps: dict[str, int]) -> None:
+    """Refused before any database work (this app has no pool), without Retry-After."""
+    app = client.app
+    app.state.settings = app.state.settings.model_copy(update=caps)  # type: ignore[attr-defined]
+
+    response = signed_post(client, "/webhooks/test-form", FORM_EMAIL)
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "the test form is turned off"}
+    assert "Retry-After" not in response.headers
 
 
 def test_a_json_array_is_not_an_email(client: TestClient) -> None:
@@ -134,7 +180,7 @@ def test_an_email_becomes_a_ticket_for_the_from_address() -> None:
     minimal = {key: VALID_EMAIL[key] for key in ("message_id", "from_email", "text", "source")}
     email = EmailWebhook.model_validate(minimal | {"subject": "", "from_name": ""})
 
-    ticket = email.to_new_ticket()
+    ticket = email.to_new_ticket("n8n")
 
     assert ticket.customer_email == "emma.janssens@example.com"
     assert ticket.customer_name is None
@@ -428,7 +474,9 @@ def test_data_the_database_refuses_is_a_422_not_a_retryable_503(client: TestClie
 def test_retry_during_a_database_outage_is_a_503(client: TestClient) -> None:
     client.app.state.pool = UnavailablePool()  # type: ignore[attr-defined]
 
-    assert client.post(f"/tickets/{uuid4()}/reply/retry").status_code == 503
+    response = client.post(f"/tickets/{uuid4()}/reply/retry", headers=ACTOR_HEADERS)
+
+    assert response.status_code == 503
 
 
 # --- The process_pending command ----------------------------------------------------

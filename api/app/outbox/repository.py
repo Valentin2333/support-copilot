@@ -60,7 +60,7 @@ RETURNING id, reply_status, reply_claim_id, reply_sent_at, reply_error
 REQUEUE_SQL = """
 UPDATE tickets
 SET reply_status = 'pending', reply_claim_id = NULL, reply_claimed_at = NULL,
-    updated_at = now()
+    reply_retried_by = %(retried_by)s, reply_retried_at = now(), updated_at = now()
 WHERE id = %(id)s
   AND (reply_status = 'failed'
        OR (reply_status = 'sending'
@@ -113,9 +113,12 @@ async def record_result(
     return rows[0]
 
 
-async def requeue(conn: AsyncConnection, ticket_id: UUID, stuck_minutes: int) -> bool:
+async def requeue(
+    conn: AsyncConnection, ticket_id: UUID, stuck_minutes: int, retried_by: str
+) -> bool:
     """Back to 'pending' if the reply failed or is stuck. False if neither applies."""
-    rows = await _all(conn, REQUEUE_SQL, {"id": ticket_id, "stuck_minutes": stuck_minutes})
+    params = {"id": ticket_id, "stuck_minutes": stuck_minutes, "retried_by": retried_by}
+    rows = await _all(conn, REQUEUE_SQL, params)
     return bool(rows)
 
 

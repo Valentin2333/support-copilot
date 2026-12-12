@@ -11,20 +11,33 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.agent.schemas import HumanDecision
+from app.agent.schemas import (
+    FIND_ORDERS_TOOL,
+    LOOKUP_ORDER_TOOL,
+    NO_ORDERS_RESULT,
+    ORDER_NOT_FOUND_RESULT,
+    ApprovalReason,
+    HumanDecision,
+)
 from app.config import Settings
 from app.main import create_app
-from app.tickets.models import NewTicket
+from app.tickets.models import NewTicket, TicketStatus, ToolCall, order_lookup_result
 from app.tickets.repository import InvalidCursor, decode_cursor, encode_cursor, escape_like
+from tests.dashboard import ACTOR_HEADERS, TEST_DASHBOARD_SECRET, dashboard_client
 
 UNREACHABLE_DATABASE_URL = "postgresql://nobody:nothing@127.0.0.1:1/nowhere"
 
 
 @pytest.fixture
 def client() -> TestClient:
-    app = create_app(Settings(database_url=UNREACHABLE_DATABASE_URL, llm_mock=True))
+    settings = Settings(
+        database_url=UNREACHABLE_DATABASE_URL,
+        llm_mock=True,
+        dashboard_api_token=TEST_DASHBOARD_SECRET,
+    )
+    app = create_app(settings)
     app.state.pool = None  # lifespan not started: any database access would fail loudly
-    return TestClient(app)
+    return dashboard_client(app)
 
 
 @pytest.mark.parametrize(
@@ -41,13 +54,15 @@ def client() -> TestClient:
     ],
 )
 def test_invalid_decisions_are_rejected(client: TestClient, body: dict[str, str]) -> None:
-    response = client.post(f"/tickets/{uuid4()}/decision", json=body)
+    response = client.post(f"/tickets/{uuid4()}/decision", json=body, headers=ACTOR_HEADERS)
 
     assert response.status_code == 422
 
 
 def test_decision_needs_a_valid_ticket_id(client: TestClient) -> None:
-    response = client.post("/tickets/not-a-uuid/decision", json={"action": "approve"})
+    response = client.post(
+        "/tickets/not-a-uuid/decision", json={"action": "approve"}, headers=ACTOR_HEADERS
+    )
 
     assert response.status_code == 422
 
@@ -62,6 +77,8 @@ def test_decision_needs_a_valid_ticket_id(client: TestClient) -> None:
         {"approval_required": "maybe"},
         {"q": "x" * 201},
         {"cursor": "not-a-cursor"},
+        {"order": "sideways"},
+        {"status": ["received", "teapot"]},
     ],
 )
 def test_invalid_list_parameters_are_rejected(client: TestClient, params: dict[str, str]) -> None:
@@ -91,6 +108,12 @@ def test_cursor_round_trip_and_garbage() -> None:
     ticket_id = UUID("8c0f6f4e-4f7a-4d36-9f55-2f0a5f0f9b0e")
 
     assert decode_cursor(encode_cursor(at, ticket_id)) == (at, ticket_id)
+    oldest = encode_cursor(at, ticket_id, "oldest")
+    assert decode_cursor(oldest, "oldest") == (at, ticket_id)
+    with pytest.raises(InvalidCursor):  # a cursor only works with the order it came from
+        decode_cursor(oldest, "newest")
+    with pytest.raises(InvalidCursor):
+        decode_cursor(encode_cursor(at, ticket_id), "oldest")
     for garbage in ["", "!!!", "W10", "WyJ4IiwgInkiXQ"]:  # "", junk, [], ["x", "y"]
         with pytest.raises(InvalidCursor):
             decode_cursor(garbage)
@@ -118,3 +141,40 @@ def test_new_ticket_validation() -> None:
     ]:
         with pytest.raises(ValidationError):
             NewTicket.model_validate({**valid, **change})
+
+
+def lookup(tool: str, result: str) -> ToolCall:
+    return ToolCall(tool=tool, input={}, result=result)
+
+
+@pytest.mark.parametrize(
+    ("status", "calls", "reasons", "expected"),
+    [
+        ("received", [], [], None),
+        ("processing", [], [], None),
+        ("auto_approved", [lookup(LOOKUP_ORDER_TOOL, "#1042: paid, fulfilled")], [], "found"),
+        (
+            "awaiting_approval",
+            [lookup(LOOKUP_ORDER_TOOL, ORDER_NOT_FOUND_RESULT)],
+            ["order_not_found"],
+            "not_found",
+        ),
+        (
+            "awaiting_approval",
+            [lookup(LOOKUP_ORDER_TOOL, "#1050: paid")],
+            ["order_email_mismatch"],
+            "email_mismatch",
+        ),
+        ("auto_approved", [lookup(FIND_ORDERS_TOOL, "1 order(s)")], [], "found_by_email"),
+        ("awaiting_approval", [lookup(FIND_ORDERS_TOOL, NO_ORDERS_RESULT)], [], "none_for_email"),
+        ("auto_approved", [lookup("search_policies", "3 chunks")], [], "not_looked_up"),
+        ("failed", [], [], None),
+    ],
+)
+def test_order_lookup_result(
+    status: TicketStatus,
+    calls: list[ToolCall],
+    reasons: list[ApprovalReason],
+    expected: str | None,
+) -> None:
+    assert order_lookup_result(status, calls, reasons) == expected

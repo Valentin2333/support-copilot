@@ -14,7 +14,6 @@ from uuid import UUID, uuid4
 import psycopg
 import pytest
 import pytest_asyncio
-from fastapi.testclient import TestClient
 from langgraph.types import Command
 from psycopg_pool import AsyncConnectionPool
 
@@ -23,6 +22,7 @@ from app.agent.factory import create_ticket_agent
 from app.agent.graph import TicketAgent, thread_config
 from app.agent.nodes import AgentDeps
 from app.agent.schemas import HumanDecision, ResumePayload
+from app.auth.dashboard import ACTOR_HEADER
 from app.config import Settings
 from app.db import create_pool
 from app.llm.embeddings import MOCK_EMBEDDING_MODEL, embed_texts
@@ -32,8 +32,10 @@ from app.orders.provider import SeedOrdersProvider
 from app.rag.ingest import ingest_policies
 from app.rag.search import PolicyHit, search_policies
 from app.tickets import service
-from app.tickets.models import NewTicket, Ticket, TicketFilters
+from app.tickets.models import NewTicket, Ticket, TicketFilters, TicketOrder
+from app.tickets.repository import InvalidCursor
 from app.tickets.seed_demo import DEMO_TICKETS, seed_demo_tickets
+from tests.dashboard import ACTOR_HEADERS, TEST_ACTOR, TEST_DASHBOARD_SECRET, dashboard_client
 from tests.fakes import ScriptedChat
 
 pytestmark = pytest.mark.integration
@@ -41,7 +43,9 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture(scope="module")
 def mock_settings(database_url: str) -> Settings:
-    return Settings(database_url=database_url, llm_mock=True)
+    return Settings(
+        database_url=database_url, llm_mock=True, dashboard_api_token=TEST_DASHBOARD_SECRET
+    )
 
 
 @pytest.fixture(scope="module")
@@ -212,16 +216,17 @@ def test_approve_resumes_a_graph_paused_by_another_process(prepared_database: Se
     assert paused.status == "awaiting_approval"
     assert paused.final_reply is None
 
-    with TestClient(create_app(prepared_database)) as client:
+    with dashboard_client(create_app(prepared_database)) as client:
         url = f"/tickets/{paused.id}/decision"
-        response = client.post(url, json={"action": "approve", "note": "Photo checked."})
-        again = client.post(url, json={"action": "reject"})
+        approve = {"action": "approve", "note": "Photo checked."}
+        response = client.post(url, json=approve, headers=ACTOR_HEADERS)
+        again = client.post(url, json={"action": "reject"}, headers=ACTOR_HEADERS)
 
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "approved"
     assert body["final_reply"] == paused.draft_reply
-    assert (body["decision_action"], body["decided_by"]) == ("approve", "staff")
+    assert (body["decision_action"], body["decided_by"]) == ("approve", TEST_ACTOR)
     assert body["decision_note"] == "Photo checked."
     assert again.status_code == 409
     assert again.json() == {"detail": "ticket is approved, not awaiting approval"}
@@ -236,8 +241,12 @@ async def test_two_decisions_at_once_exactly_one_wins(
     await service.process_ticket(pool, agent, created.ticket.id)
 
     results = await asyncio.gather(
-        service.decide_ticket(pool, agent, created.ticket.id, HumanDecision(action="approve")),
-        service.decide_ticket(pool, agent, created.ticket.id, HumanDecision(action="reject")),
+        service.decide_ticket(
+            pool, agent, created.ticket.id, HumanDecision(action="approve"), decided_by="Ana"
+        ),
+        service.decide_ticket(
+            pool, agent, created.ticket.id, HumanDecision(action="reject"), decided_by="Ben"
+        ),
         return_exceptions=True,
     )
 
@@ -260,18 +269,21 @@ async def test_a_row_left_behind_by_its_graph_is_repaired_by_the_next_decision(
     created = await service.create_ticket(pool, new_ticket(*REFUND))
     agent = create_ticket_agent(pool, prepared_database, SeedOrdersProvider())
     paused = await service.process_ticket(pool, agent, created.ticket.id)
-    await agent.resume(str(paused.id), HumanDecision(action="approve", note="first"))
+    await agent.resume(str(paused.id), HumanDecision(action="approve", note="first"), "Ana")
     stuck = await service.get_ticket(pool, paused.id, MOCK_EMBEDDING_MODEL)
     assert stuck.status == "awaiting_approval"  # the row missed the decision
 
     with pytest.raises(service.TicketNotAwaitingApproval) as refused:
-        await service.decide_ticket(pool, agent, paused.id, HumanDecision(action="reject"))
+        await service.decide_ticket(
+            pool, agent, paused.id, HumanDecision(action="reject"), decided_by="Ben"
+        )
 
     assert str(refused.value) == "ticket was already decided (approved)"
     repaired = await service.get_ticket(pool, paused.id, MOCK_EMBEDDING_MODEL)
     assert repaired.status == "approved"
     assert repaired.final_reply == paused.draft_reply
-    assert (repaired.decision_action, repaired.decided_by) == ("approve", "staff")
+    # The first decision, and its decider, win over the refused one.
+    assert (repaired.decision_action, repaired.decided_by) == ("approve", "Ana")
     assert repaired.decision_note == "first"
     assert repaired.decided_at is not None
 
@@ -298,7 +310,9 @@ async def test_a_run_that_crashed_before_finalize_is_completed_by_the_next_decis
     )
 
     with pytest.raises(service.TicketNotAwaitingApproval) as refused:
-        await service.decide_ticket(pool, agent, paused.id, HumanDecision(action="reject"))
+        await service.decide_ticket(
+            pool, agent, paused.id, HumanDecision(action="reject"), decided_by="Ben"
+        )
 
     assert str(refused.value) == "ticket was already decided (approved)"
     repaired = await service.get_ticket(pool, paused.id, MOCK_EMBEDDING_MODEL)
@@ -310,12 +324,15 @@ def test_edit_and_reject_through_the_api(prepared_database: Settings) -> None:
     to_edit = asyncio.run(create_and_process(prepared_database, new_ticket(*REFUND)))
     to_reject = asyncio.run(create_and_process(prepared_database, new_ticket(*REFUND)))
 
-    with TestClient(create_app(prepared_database)) as client:
+    with dashboard_client(create_app(prepared_database)) as client:
         edited = client.post(
             f"/tickets/{to_edit.id}/decision",
             json={"action": "edit", "reply_text": "Hi, a colleague will call you today."},
+            headers=ACTOR_HEADERS,
         ).json()
-        rejected = client.post(f"/tickets/{to_reject.id}/decision", json={"action": "reject"})
+        rejected = client.post(
+            f"/tickets/{to_reject.id}/decision", json={"action": "reject"}, headers=ACTOR_HEADERS
+        )
 
     assert (edited["status"], edited["decision_action"]) == ("approved", "edit")
     assert edited["final_reply"] == "Hi, a colleague will call you today."
@@ -325,13 +342,50 @@ def test_edit_and_reject_through_the_api(prepared_database: Settings) -> None:
     assert rejected.json()["final_reply"] is None
 
 
+def test_the_decider_is_the_operator_named_by_the_dashboard(prepared_database: Settings) -> None:
+    paused = asyncio.run(create_and_process(prepared_database, new_ticket(*REFUND)))
+    # "Иван Петров", percent-encoded as the dashboard sends it (encodeURIComponent).
+    actor = {ACTOR_HEADER: "%D0%98%D0%B2%D0%B0%D0%BD%20%D0%9F%D0%B5%D1%82%D1%80%D0%BE%D0%B2"}
+
+    with dashboard_client(create_app(prepared_database)) as client:
+        decided = client.post(
+            f"/tickets/{paused.id}/decision", json={"action": "reject"}, headers=actor
+        )
+
+    assert decided.status_code == 200
+    assert decided.json()["decided_by"] == "Иван Петров"
+
+
+@pytest.mark.parametrize(
+    ("ticket", "expected"),
+    [
+        (ORDER_STATUS, "found"),
+        (("Order #9999?", "Where is order #9999?"), "not_found"),
+        (("Tracking #1050", "Please send the tracking for order #1050."), "email_mismatch"),
+        (("Does linen shrink?", "Will the linen shirt shrink in the wash?"), "not_looked_up"),
+    ],
+)
+def test_the_detail_says_what_the_order_lookup_found(
+    prepared_database: Settings, ticket: tuple[str, str], expected: str
+) -> None:
+    processed = asyncio.run(create_and_process(prepared_database, new_ticket(*ticket)))
+
+    with dashboard_client(create_app(prepared_database)) as client:
+        detail = client.get(f"/tickets/{processed.id}").json()
+
+    assert detail["order_lookup"] == expected
+
+
 def test_decision_errors(prepared_database: Settings) -> None:
     auto = asyncio.run(create_and_process(prepared_database, new_ticket(*ORDER_STATUS)))
     assert auto.status == "auto_approved"
 
-    with TestClient(create_app(prepared_database)) as client:
-        not_waiting = client.post(f"/tickets/{auto.id}/decision", json={"action": "approve"})
-        missing = client.post(f"/tickets/{uuid4()}/decision", json={"action": "approve"})
+    with dashboard_client(create_app(prepared_database)) as client:
+        approve = {"action": "approve"}
+        not_waiting = client.post(
+            f"/tickets/{auto.id}/decision", json=approve, headers=ACTOR_HEADERS
+        )
+        missing = client.post(f"/tickets/{uuid4()}/decision", json=approve, headers=ACTOR_HEADERS)
         missing_detail = client.get(f"/tickets/{uuid4()}")
 
     assert not_waiting.status_code == 409
@@ -343,7 +397,7 @@ def test_decision_errors(prepared_database: Settings) -> None:
 def test_ticket_detail_includes_cited_policy_text(prepared_database: Settings) -> None:
     ticket = asyncio.run(create_and_process(prepared_database, new_ticket(*ORDER_STATUS)))
 
-    with TestClient(create_app(prepared_database)) as client:
+    with dashboard_client(create_app(prepared_database)) as client:
         body = client.get(f"/tickets/{ticket.id}").json()
 
     citation = body["citations"][0]
@@ -396,9 +450,11 @@ async def test_list_filters_and_pagination(
     unprocessed = new_ticket("Hello", "Just a note.", email=f"{marker}-mail@example.com")
     await service.create_ticket(pool, unprocessed)
 
-    async def page(cursor: str | None = None, **filters: Any) -> tuple[list[UUID], str | None]:
+    async def page(
+        cursor: str | None = None, order: TicketOrder = "newest", **filters: Any
+    ) -> tuple[list[UUID], str | None]:
         result = await service.list_tickets(
-            pool, TicketFilters(text=marker, **filters), limit=2, cursor=cursor
+            pool, TicketFilters(text=marker, **filters), limit=2, cursor=cursor, order=order
         )
         return [item.id for item in result.items], result.next_cursor
 
@@ -409,8 +465,25 @@ async def test_list_filters_and_pagination(
     assert first[1:] + second + third == list(reversed(ids))
     assert cursor3 is None
 
-    awaiting, _ = await page(status="awaiting_approval")
+    oldest_first: list[UUID] = []
+    cursor: str | None = None
+    for _ in range(3):
+        items, cursor = await page(cursor, order="oldest")
+        oldest_first += items
+    assert oldest_first[:5] == ids  # the unprocessed ticket is the newest: last
+    assert cursor is None
+    with pytest.raises(InvalidCursor):  # a cursor only works with the order it came from
+        await page(cursor1, order="oldest")
+
+    awaiting, _ = await page(statuses=("awaiting_approval",))
     assert set(awaiting) == {ids[1], ids[3]}
+    waiting_or_new = await service.list_tickets(
+        pool,
+        TicketFilters(text=marker, statuses=("awaiting_approval", "received")),
+        limit=10,
+        cursor=None,
+    )
+    assert len(waiting_or_new.items) == 3
     refunds, _ = await page(category="refund")
     assert set(refunds) == {ids[1], ids[3]}
     auto, more = await page(approval_required=False)
@@ -427,13 +500,41 @@ async def test_list_filters_and_pagination(
     assert wildcard.items == []  # '%' is matched literally
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("order", ["newest", "oldest"])
+async def test_pagination_breaks_ties_on_received_at_by_id(
+    pool: AsyncConnectionPool, order: TicketOrder
+) -> None:
+    """Five tickets received at the same instant, two per page: each exactly once, in id
+    order (descending for newest first)."""
+    marker = "zq" + "".join(chr(ord("a") + int(digit, 16)) for digit in uuid4().hex[:10])
+    same_time = datetime(2026, 1, 1, tzinfo=UTC)
+    ids = []
+    for _ in range(5):
+        ticket = new_ticket(marker, "Same instant.", received_at=same_time)
+        ids.append((await service.create_ticket(pool, ticket)).ticket.id)
+
+    seen: list[UUID] = []
+    cursor: str | None = None
+    while True:
+        page = await service.list_tickets(
+            pool, TicketFilters(text=marker), limit=2, cursor=cursor, order=order
+        )
+        seen += [item.id for item in page.items]
+        cursor = page.next_cursor
+        if cursor is None:
+            break
+
+    assert seen == sorted(ids, key=str, reverse=order == "newest")
+
+
 def test_list_endpoint(prepared_database: Settings) -> None:
     # Letters only: the marker is also the sender's name, and the whole subject, so the
     # ticket-scope check recognises it as a name and the order-status tickets stay auto.
     marker = "zq" + "".join(chr(ord("a") + int(digit, 16)) for digit in uuid4().hex[:10])
     asyncio.run(create_and_process(prepared_database, new_ticket(f"{marker} refund", REFUND[1])))
 
-    with TestClient(create_app(prepared_database)) as client:
+    with dashboard_client(create_app(prepared_database)) as client:
         response = client.get(
             "/tickets", params={"q": marker, "status": "awaiting_approval", "limit": 5}
         )
@@ -444,6 +545,7 @@ def test_list_endpoint(prepared_database: Settings) -> None:
     [item] = page["items"]
     assert item["category"] == "refund"
     assert "refund_request" in item["approval_reasons"]
+    assert (item["reply_status"], item["decision_action"]) == ("none", None)
     assert "body" not in item  # the list stays light; details come from /tickets/{id}
 
 
