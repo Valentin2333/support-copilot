@@ -32,6 +32,7 @@ from app.agent.graph import TicketAgent
 from app.config import REPO_ROOT_ENV_FILE, Settings, get_settings
 from app.db import create_pool
 from app.llm.chat import ChatClient
+from app.llm.daily_budget import unmetered
 from app.llm.embeddings import active_embedding_model
 from app.rag.search import PolicyHit, search_policies
 from evals import REPO_ROOT
@@ -323,7 +324,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
     try:
-        report = asyncio.run(run(args, settings, EvalSettings()), loop_factory=loop_factory)
+        # Outside the daily LLM budget: eval calls are not logged to llm_calls, so there is
+        # nothing to count; a real run needs --allow-real-llm (docs/adr/0009).
+        with unmetered():
+            report = asyncio.run(run(args, settings, EvalSettings()), loop_factory=loop_factory)
     except RunAborted as error:
         print(f"Eval run aborted: {error}")
         return 2

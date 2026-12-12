@@ -10,6 +10,9 @@ from typing import Literal, TypedDict
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Category = Literal["order_status", "refund", "return", "product_question", "complaint", "other"]
+# Why a ticket failed, when the dashboard should treat it specially (tickets.failure_reason,
+# migration 0009). Any other failure has none. Add values here and in the migration's CHECK.
+FailureReason = Literal["llm_budget"]
 CATEGORIES: tuple[Category, ...] = (
     "order_status",
     "refund",

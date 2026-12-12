@@ -106,7 +106,7 @@ export function runSql(statement: string) {
     "-U",
     "copilot",
     "-d",
-    "copilot",
+    process.env.E2E_DB_NAME ?? "copilot",
     "-v",
     "ON_ERROR_STOP=1",
     "-c",

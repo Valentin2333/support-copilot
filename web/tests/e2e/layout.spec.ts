@@ -1,5 +1,13 @@
 import { expect, type Page, test } from "@playwright/test";
-import { createTestFormTicket, EMAILS, openTicket, runSql, waitUntilProcessed } from "./support";
+import {
+  createN8nTicket,
+  createTestFormTicket,
+  EMAILS,
+  failDelivery,
+  openTicket,
+  runSql,
+  waitUntilProcessed,
+} from "./support";
 
 /** True when the document itself can scroll (DESIGN 12.2: it must not at >= 1280 px). */
 async function documentOverflow(page: Page) {
@@ -103,15 +111,27 @@ test.describe("layout at desktop widths", () => {
   test("the first queue row stays high at 1440 px with both notices (N2, D-45)", async ({
     page,
   }) => {
+    // Needs a failed reply; the demo never sends one (ADR 0009).
+    test.skip(process.env.E2E_DEMO === "true", "no failed replies in demo mode");
+    // Make one, so the test does not depend on what earlier runs left in the database.
+    const { id } = await createN8nTicket(EMAILS.unknownOrder, "notices");
+    expect((await waitUntilProcessed(id)).status).toBe("awaiting_approval");
+    await openTicket(page, id);
+    await page.getByRole("button", { name: "Approve and send" }).click();
+    await expect(page.getByTestId("decision-record")).toBeVisible();
+    await failDelivery(id, "SMTP 550: mailbox unavailable");
     await page.goto("/inbox");
     await page.waitForLoadState("networkidle");
     await expect(page.getByTestId("orientation")).toBeVisible();
     await expect(page.getByTestId("delivery-notice")).toBeVisible();
     const firstRow = page.locator("[data-queue-row]").first();
     await expect(firstRow).toBeVisible();
-    const top = (await firstRow.boundingBox())?.y ?? Number.POSITIVE_INFINITY;
+    // The budget is for the queue itself; a demo banner above the shell adds its own height.
+    const banner = page.getByTestId("demo-banner");
+    const bannerHeight = (await banner.count()) ? ((await banner.boundingBox())?.height ?? 0) : 0;
+    const top = ((await firstRow.boundingBox())?.y ?? Number.POSITIVE_INFINITY) - bannerHeight;
     process.stdout.write(
-      `first queue row top at 1440x900 with both notices: ${Math.round(top)} px\n`,
+      `first queue row top at 1440x900 with both notices: ${Math.round(top)} px below the banner\n`,
     );
     expect(top).toBeLessThanOrEqual(500);
   });

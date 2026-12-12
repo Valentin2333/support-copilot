@@ -162,7 +162,7 @@ async def processed(
     email = "emma.janssens@example.com" if kind == ORDER_STATUS else "aoife.byrne@example.com"
     created = await service.create_ticket(pool, new_ticket(*kind, source=source, email=email))
     agent = create_ticket_agent(pool, settings, SeedOrdersProvider())
-    return await service.process_ticket(pool, agent, created.ticket.id)
+    return await service.process_ticket(pool, agent, created.ticket.id, demo_mode=False)
 
 
 @pytest.mark.asyncio
@@ -195,18 +195,30 @@ async def test_a_reply_approved_or_edited_by_a_person_is_queued_a_rejected_one_i
 
     edit = HumanDecision(action="edit", reply_text="We will call you.")
     approved = await service.decide_ticket(
-        pool, agent, waiting[0].id, HumanDecision(action="approve"), decided_by=TEST_ACTOR
+        pool,
+        agent,
+        waiting[0].id,
+        HumanDecision(action="approve"),
+        decided_by=TEST_ACTOR,
+        demo_mode=False,
     )
-    edited = await service.decide_ticket(pool, agent, waiting[1].id, edit, decided_by=TEST_ACTOR)
+    edited = await service.decide_ticket(
+        pool, agent, waiting[1].id, edit, decided_by=TEST_ACTOR, demo_mode=False
+    )
     rejected = await service.decide_ticket(
-        pool, agent, waiting[2].id, HumanDecision(action="reject"), decided_by=TEST_ACTOR
+        pool,
+        agent,
+        waiting[2].id,
+        HumanDecision(action="reject"),
+        decided_by=TEST_ACTOR,
+        demo_mode=False,
     )
 
     assert (approved.status, approved.reply_status) == ("approved", "pending")
     assert (edited.status, edited.reply_status) == ("approved", "pending")
     assert (rejected.status, rejected.reply_status) == ("rejected", "none")
 
-    claimed = await outbox.claim_replies(pool, uuid4(), 20)
+    claimed = await outbox.claim_replies(pool, uuid4(), 20, demo_mode=False)
     assert set(ids(claimed)) == {approved.id, edited.id}
     assert {reply.text for reply in claimed} == {approved.final_reply, "We will call you."}
 
@@ -270,7 +282,7 @@ async def test_a_claim_hands_out_pending_replies_oldest_first(pool: AsyncConnect
     older = await approved_reply(pool, subject="First", decided_minutes_ago=2)
     claim_id = uuid4()
 
-    claimed = await outbox.claim_replies(pool, claim_id, 10)
+    claimed = await outbox.claim_replies(pool, claim_id, 10, demo_mode=False)
 
     assert ids(claimed) == [older, newer]
     first = claimed[0]
@@ -292,9 +304,9 @@ async def test_a_claim_takes_only_pending_replies_up_to_the_limit(
     for other_status in ("none", "sending", "sent", "failed"):
         await approved_reply(pool, reply_status=other_status, decided_minutes_ago=60)
 
-    first = await outbox.claim_replies(pool, uuid4(), 2)
-    second = await outbox.claim_replies(pool, uuid4(), 2)
-    third = await outbox.claim_replies(pool, uuid4(), 2)
+    first = await outbox.claim_replies(pool, uuid4(), 2, demo_mode=False)
+    second = await outbox.claim_replies(pool, uuid4(), 2, demo_mode=False)
+    third = await outbox.claim_replies(pool, uuid4(), 2, demo_mode=False)
 
     assert ids(first) == pending[:2]
     assert ids(second) == pending[2:]
@@ -308,17 +320,17 @@ async def test_repeating_a_claim_id_returns_its_batch_and_claims_nothing_new(
     batch = [await approved_reply(pool, decided_minutes_ago=5 - i) for i in range(2)]
     claim_id = uuid4()
 
-    first = await outbox.claim_replies(pool, claim_id, 2)
+    first = await outbox.claim_replies(pool, claim_id, 2, demo_mode=False)
     later = await approved_reply(pool)
-    repeat = await outbox.claim_replies(pool, claim_id, 2)
+    repeat = await outbox.claim_replies(pool, claim_id, 2, demo_mode=False)
 
     assert ids(first) == ids(repeat) == batch
     assert repeat == first
 
     # Once a result is in, a repeat only returns what still waits for one.
     await outbox.record_result(pool, batch[0], ResultReport(claim_id=claim_id, sent=True))
-    assert ids(await outbox.claim_replies(pool, claim_id, 2)) == [batch[1]]
-    assert ids(await outbox.claim_replies(pool, uuid4(), 2)) == [later]
+    assert ids(await outbox.claim_replies(pool, claim_id, 2, demo_mode=False)) == [batch[1]]
+    assert ids(await outbox.claim_replies(pool, uuid4(), 2, demo_mode=False)) == [later]
 
 
 @pytest.mark.asyncio
@@ -327,7 +339,8 @@ async def test_the_same_claim_sent_twice_at_once_claims_once(pool: AsyncConnecti
     claim_id = uuid4()
 
     first, second = await asyncio.gather(
-        outbox.claim_replies(pool, claim_id, 1), outbox.claim_replies(pool, claim_id, 1)
+        outbox.claim_replies(pool, claim_id, 1, demo_mode=False),
+        outbox.claim_replies(pool, claim_id, 1, demo_mode=False),
     )
 
     assert ids(first) == ids(second) == replies[:1]
@@ -338,7 +351,9 @@ async def test_the_same_claim_sent_twice_at_once_claims_once(pool: AsyncConnecti
 async def test_concurrent_claims_never_share_a_reply(pool: AsyncConnectionPool) -> None:
     replies = {await approved_reply(pool) for _ in range(4)}
 
-    batches = await asyncio.gather(*(outbox.claim_replies(pool, uuid4(), 1) for _ in range(4)))
+    batches = await asyncio.gather(
+        *(outbox.claim_replies(pool, uuid4(), 1, demo_mode=False) for _ in range(4))
+    )
 
     claimed = [ticket_id for batch in batches for ticket_id in ids(batch)]
     assert sorted(claimed) == sorted(replies)
@@ -355,11 +370,13 @@ async def test_a_claim_skips_replies_locked_by_another_claim(pool: AsyncConnecti
         assert [row["id"] for row in held] == [first]
 
         # It does not wait for that claim, and does not get its reply.
-        claimed = await asyncio.wait_for(outbox.claim_replies(pool, uuid4(), 5), timeout=5)
+        claimed = await asyncio.wait_for(
+            outbox.claim_replies(pool, uuid4(), 5, demo_mode=False), timeout=5
+        )
         assert ids(claimed) == [second]
 
     # The other claim rolled back: the reply is pending again.
-    assert ids(await outbox.claim_replies(pool, uuid4(), 5)) == [first]
+    assert ids(await outbox.claim_replies(pool, uuid4(), 5, demo_mode=False)) == [first]
 
 
 # --- Results (through the signed API) ---------------------------------------------
@@ -371,7 +388,7 @@ async def test_results(pool: AsyncConnectionPool, settings: Settings) -> None:
     to_fail = await approved_reply(pool, decided_minutes_ago=2)
     unclaimed_id = await approved_reply(pool, decided_minutes_ago=1)
     claim_id = uuid4()
-    await outbox.claim_replies(pool, claim_id, 2)
+    await outbox.claim_replies(pool, claim_id, 2, demo_mode=False)
     sent = {"claim_id": str(claim_id), "sent": True}
     failed = {"claim_id": str(claim_id), "sent": False, "error": "550 5.1.1\r\nUser unknown"}
 
@@ -410,7 +427,7 @@ async def test_results(pool: AsyncConnectionPool, settings: Settings) -> None:
 async def test_a_long_send_error_is_stored_short(pool: AsyncConnectionPool) -> None:
     ticket_id = await approved_reply(pool)
     claim_id = uuid4()
-    await outbox.claim_replies(pool, claim_id, 1)
+    await outbox.claim_replies(pool, claim_id, 1, demo_mode=False)
 
     result = await outbox.record_result(
         pool, ticket_id, ResultReport(claim_id=claim_id, sent=False, error="x" * 10_000)
@@ -431,7 +448,7 @@ async def test_retry(pool: AsyncConnectionPool, settings: Settings) -> None:
     sent = await approved_reply(pool, decided_minutes_ago=1)
     nothing = await approved_reply(pool, reply_status="none")
     claim_id = uuid4()
-    await outbox.claim_replies(pool, claim_id, 4)
+    await outbox.claim_replies(pool, claim_id, 4, demo_mode=False)
     await outbox.record_result(pool, failed, ResultReport(claim_id=claim_id, sent=False))
     await outbox.record_result(pool, sent, ResultReport(claim_id=claim_id, sent=True))
     async with pool.connection() as conn:
@@ -466,7 +483,10 @@ async def test_retry(pool: AsyncConnectionPool, settings: Settings) -> None:
     # The stuck reply's old claim is gone: its late result is refused, and the next claim
     # hands it out again (it may reach the customer twice; that is the trade-off).
     assert (await delivery(pool, stuck))["claim_id"] is None
-    assert set(ids(await outbox.claim_replies(pool, uuid4(), 5))) == {failed, stuck}
+    assert set(ids(await outbox.claim_replies(pool, uuid4(), 5, demo_mode=False))) == {
+        failed,
+        stuck,
+    }
 
 
 # --- Stats ------------------------------------------------------------------------

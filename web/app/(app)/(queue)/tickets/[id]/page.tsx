@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { LoadError } from "@/components/states/load-error";
 import { TicketWorkspace } from "@/components/ticket/ticket-workspace";
 import { orderSnapshot } from "@/lib/schemas";
-import { getAutoApproveThreshold, getTicket } from "@/lib/server/data";
+import { autoApproveThreshold, getTicket, readDashboardConfig } from "@/lib/server/data";
 import { requireSession } from "@/lib/server/session";
 import TicketNotFound from "./not-found";
 
@@ -27,7 +27,7 @@ export default async function TicketPage({ params }: Props) {
   await requireSession();
   const { id } = await params;
   if (!UUID_SHAPE.test(id)) notFound();
-  const [result, threshold] = await Promise.all([getTicket(id), getAutoApproveThreshold()]);
+  const [result, config] = await Promise.all([getTicket(id), readDashboardConfig()]);
   if (!result.ok) {
     // Rendered in place rather than with notFound(): once the loading boundary has
     // streamed, notFound() after an awaited fetch left the response hanging (Next 16.5 dev).
@@ -47,7 +47,9 @@ export default async function TicketPage({ params }: Props) {
       ticket={ticket}
       order={parsedOrder?.success ? parsedOrder.data : null}
       snapshotPresent={ticket.order_snapshot !== null}
-      threshold={threshold}
+      threshold={autoApproveThreshold(config)}
+      demoMode={config?.demo_mode ?? false}
+      budget={config?.llm_budget ?? null}
     />
   );
 }

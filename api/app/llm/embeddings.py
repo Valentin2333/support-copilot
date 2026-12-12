@@ -7,8 +7,9 @@ the same thing. "I want my money back" finds the refund policy because the polic
 That is enough to test the retrieval pipeline end to end, not to judge retrieval quality.
 
 Every call (one per batch in real mode) is a row in the LLM call log with purpose
-`embed`. Embeddings are not retried and have no fallback model: a vector from another
-model lives in another space and cannot be compared with the stored ones.
+`embed`, and each real batch first checks the daily LLM budget (`app/llm/daily_budget.py`).
+Embeddings are not retried and have no fallback model: a vector from another model lives
+in another space and cannot be compared with the stored ones.
 """
 
 import hashlib
@@ -30,6 +31,7 @@ from app.llm.call_log import (
     litellm_metadata,
     record_call,
 )
+from app.llm.daily_budget import check_daily_budget
 
 MOCK_EMBEDDING_MODEL = "mock/lexical-hash-v1"
 MOCK_EMBEDDING_DIMENSIONS = 2048
@@ -169,6 +171,7 @@ async def _embed_with_litellm(texts: Sequence[str], settings: Settings) -> list[
 
     vectors: list[list[float]] = []
     for batch in batched(texts, EMBEDDING_BATCH_SIZE):
+        await check_daily_budget(settings)  # raises DailyBudgetReached: no call is made
         try:
             response = await litellm.aembedding(
                 model=settings.embedding_model,

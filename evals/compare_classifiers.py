@@ -42,6 +42,7 @@ from app.agent.nodes import AgentDeps, AgentNodes
 from app.agent.state import AgentState
 from app.config import Settings, get_settings
 from app.llm.chat import ChatClient, LLMError, StructuredChat
+from app.llm.daily_budget import unmetered
 from app.ml.baseline import (
     RANDOM_STATE,
     BaselineClassifier,
@@ -358,7 +359,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
     try:
-        report = asyncio.run(compare(args, settings), loop_factory=loop_factory)
+        # Outside the daily LLM budget, like the eval run (evals/run.py).
+        with unmetered():
+            report = asyncio.run(compare(args, settings), loop_factory=loop_factory)
     except ComparisonAborted as error:
         print(f"Classifier comparison aborted: {error}")
         return 2

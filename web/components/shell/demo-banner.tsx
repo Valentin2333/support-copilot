@@ -1,14 +1,19 @@
 "use client";
 
+import { Warning } from "@phosphor-icons/react/ssr";
 import { useEffect, useRef } from "react";
+import { cn } from "@/components/ui/cn";
+import type { BannerCopy } from "@/lib/demo-copy";
 
 /**
- * Demo banner (DESIGN 12.1, D-28, D-48): only with DEMO_MODE=true. At least 32 px high; when the
+ * Demo banner (DESIGN 12.1, D-28, D-49): only with DEMO_MODE=true; its copy comes from what the
+ * API confirms (lib/demo-copy.ts `bannerCopy`). At least 32 px high; when the
  * text wraps it grows, and `--banner-height` on the shell follows its real height so the
  * full-height panes (`h-app`) and sticky bars (`top-app`) stay below it.
  */
-export function DemoBanner() {
+export function DemoBanner({ copy }: { copy: BannerCopy }) {
   const ref = useRef<HTMLElement>(null);
+  const warning = copy.tone === "attention";
 
   useEffect(() => {
     const banner = ref.current;
@@ -26,13 +31,19 @@ export function DemoBanner() {
       ref={ref}
       aria-label="Demo"
       data-testid="demo-banner"
-      className="sticky top-0 z-(--z-topbar) flex min-h-8 items-center justify-center border-line border-b bg-neutral-bg px-4 py-1.5 text-center text-small text-fg-secondary"
+      data-tone={copy.tone}
+      className={cn(
+        "sticky top-0 z-(--z-topbar) flex min-h-8 items-center justify-center gap-2 border-b px-4 py-1.5 text-center text-small",
+        warning
+          ? "border-attention-line bg-attention-bg text-attention-fg"
+          : "border-line bg-neutral-bg text-fg-secondary",
+      )}
     >
-      <p className="md:hidden">Public demo with sample data.</p>
-      <p className="hidden md:block">
-        Public demo with sample data. Anyone with the demo password, shown on the sign-in page, can
-        make changes.
-      </p>
+      {warning ? (
+        <Warning size={16} aria-hidden="true" className="shrink-0 text-attention-icon" />
+      ) : null}
+      <p className="md:hidden">{copy.short}</p>
+      <p className="hidden md:block">{copy.full}</p>
     </section>
   );
 }

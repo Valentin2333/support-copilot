@@ -26,9 +26,11 @@ from datetime import UTC, datetime, timedelta
 from psycopg_pool import AsyncConnectionPool
 
 from app.agent.factory import create_ticket_agent
+from app.agent.graph import TicketAgent
 from app.config import Settings, get_settings
 from app.db import create_pool
 from app.llm.call_log import PostgresCallLog, llm_call_logging
+from app.llm.daily_budget import PostgresSpendLedger, daily_budget
 from app.orders.models import Order
 from app.orders.provider import SeedOrdersProvider
 from app.tickets import repository
@@ -149,28 +151,37 @@ MAX_EXTRA = 500
 
 
 async def seed_demo_tickets(settings: Settings, extra: int = 0) -> list[tuple[Ticket, bool]]:
-    """Create and process every demo ticket, and `extra` generated ones. Returns each
-    ticket and whether it was new."""
+    """Create and process every demo ticket, and `extra` generated ones, with a pool and
+    agent of its own. Returns each ticket and whether it was new."""
     pool = create_pool(settings.database_url)
     await pool.open(wait=True, timeout=10)
     try:
-        orders = SeedOrdersProvider()
-        agent = create_ticket_agent(pool, settings, orders)
-        demos = [*DEMO_TICKETS, *extra_demo_tickets(extra, orders.all_orders())]
-        now = datetime.now(UTC)
-        results = []
-        # The LLM calls are logged like the API's, so the dashboard shows usage and cost.
-        async with llm_call_logging(PostgresCallLog(pool), settings):
-            for demo in demos:
-                created = await create_ticket(pool, new_ticket(demo, now))
-                if demo.simulated_failure:
-                    ticket = await simulate_failure(pool, created.ticket)
-                else:
-                    ticket = await process_ticket(pool, agent, created.ticket.id)
-                results.append((ticket, created.created))
-        return results
+        agent = create_ticket_agent(pool, settings, SeedOrdersProvider())
+        # The LLM calls are logged like the API's, so the dashboard shows usage and cost,
+        # and real calls count against the daily LLM budget.
+        ledger = PostgresSpendLedger(pool)
+        async with llm_call_logging(PostgresCallLog(pool), settings), daily_budget(ledger):
+            return await seed_tickets(pool, agent, extra=extra, demo_mode=settings.demo_mode)
     finally:
         await pool.close()
+
+
+async def seed_tickets(
+    pool: AsyncConnectionPool, agent: TicketAgent, *, extra: int = 0, demo_mode: bool
+) -> list[tuple[Ticket, bool]]:
+    """Create and process the demo tickets with the caller's pool and agent (the daily
+    demo reset in app/demo uses the API's). The caller installs the call log."""
+    demos = [*DEMO_TICKETS, *extra_demo_tickets(extra, SeedOrdersProvider().all_orders())]
+    now = datetime.now(UTC)
+    results = []
+    for demo in demos:
+        created = await create_ticket(pool, new_ticket(demo, now))
+        if demo.simulated_failure:
+            ticket = await simulate_failure(pool, created.ticket)
+        else:
+            ticket = await process_ticket(pool, agent, created.ticket.id, demo_mode=demo_mode)
+        results.append((ticket, created.created))
+    return results
 
 
 async def simulate_failure(pool: AsyncConnectionPool, ticket: Ticket) -> Ticket:

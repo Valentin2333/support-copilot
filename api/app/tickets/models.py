@@ -14,6 +14,7 @@ from app.agent.schemas import (
     ORDER_NOT_FOUND_RESULT,
     ApprovalReason,
     Category,
+    FailureReason,
 )
 
 TicketStatus = Literal[
@@ -135,6 +136,12 @@ class TicketSummary(BaseModel):
         description="Delivery of final_reply: none (nothing to send), pending, sending, "
         "sent or failed. Only email tickets (source n8n) are ever sent."
     )
+    failure_reason: FailureReason | None = Field(
+        default=None,
+        description="Why a failed ticket failed, machine-readable: 'llm_budget' (the daily "
+        "LLM budget was reached; reprocess it after it resets), or null (any other failure, "
+        "or not failed). Cleared when a new run starts. More values may be added.",
+    )
     created_at: datetime
     updated_at: datetime
     llm_cost_usd: float | None = Field(
@@ -167,7 +174,11 @@ class Ticket(TicketSummary):
         "'sending' is allowed 15 minutes after this."
     )
     reply_sent_at: datetime | None
-    reply_error: str | None = Field(description="The sender's short error when 'failed'.")
+    reply_error: str | None = Field(
+        description="Why the reply was not sent: the sender's short error when 'failed', or, "
+        "with reply_status 'none' on an approved email ticket, the API's reason (today only "
+        "demo mode: 'not emailed: ...')."
+    )
     reply_retried_by: str | None = Field(
         default=None, description="The operator who last put the reply back in the queue."
     )

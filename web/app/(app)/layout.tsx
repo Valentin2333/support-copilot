@@ -4,16 +4,20 @@ import { DemoBanner } from "@/components/shell/demo-banner";
 import { ShortcutsProvider } from "@/components/shell/shortcuts";
 import { StatusRegionProvider } from "@/components/shell/status-region";
 import { ToastProvider } from "@/components/shell/toasts";
-import { getTicketCounts } from "@/lib/server/data";
-import { demoMode } from "@/lib/server/env";
+import { bannerCopy, demoFacts } from "@/lib/demo-copy";
+import { getTicketCounts, readDashboardConfig } from "@/lib/server/data";
+import { webDemoFlag } from "@/lib/server/env";
 import { requireSession } from "@/lib/server/session";
 
 /** The signed-in shell (DESIGN 12.1): skip link, sidebar or top bar, one status region. */
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const session = await requireSession();
-  const counts = await getTicketCounts();
+  const demo = webDemoFlag();
+  const [counts, config] = await Promise.all([
+    getTicketCounts(),
+    demo ? readDashboardConfig() : Promise.resolve(null),
+  ]);
   const needsApproval = counts.ok ? (counts.data.by_status.awaiting_approval ?? 0) : null;
-  const demo = demoMode().enabled;
 
   return (
     <StatusRegionProvider>
@@ -28,7 +32,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             }
           >
             <SkipLink href="#main">Skip to main content</SkipLink>
-            {demo ? <DemoBanner /> : null}
+            {demo ? <DemoBanner copy={bannerCopy(demoFacts(config))} /> : null}
             <div className="lg:flex">
               <Sidebar name={session.name} needsApproval={needsApproval} />
               <TopBar name={session.name} needsApproval={needsApproval} />

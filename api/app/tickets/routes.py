@@ -64,7 +64,7 @@ _REPROCESS_ERRORS: Responses = {
     },
 }
 _RETRY_CONFLICT: Responses = {
-    status.HTTP_409_CONFLICT: {"description": "The reply is not failed or stuck"}
+    status.HTTP_409_CONFLICT: {"description": "The reply is not failed or stuck, or demo mode"}
 }
 
 
@@ -136,9 +136,15 @@ async def decide(
     """Approve, edit or reject the draft of a ticket that waits for approval. The
     operator in X-Copilot-Actor is stored as `decided_by`."""
     agent: TicketAgent = request.app.state.agent
+    settings: Settings = request.app.state.settings
     try:
         return await service.decide_ticket(
-            pool_of(request), agent, ticket_id, decision, decided_by=actor
+            pool_of(request),
+            agent,
+            ticket_id,
+            decision,
+            decided_by=actor,
+            demo_mode=settings.demo_mode,
         )
     except service.TicketNotFound as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="ticket not found") from error
@@ -160,11 +166,12 @@ async def retry_reply(request: Request, ticket_id: UUID, actor: Actor) -> Ticket
 
     A reply stuck in 'sending' may already have reached the customer (the sender can
     crash after sending and before reporting), so a retry can deliver it twice.
+    With DEMO_MODE on, always 409: the demo never emails anyone.
     """
     settings: Settings = request.app.state.settings
     pool = pool_of(request)
     try:
-        await outbox.retry_reply(pool, ticket_id, retried_by=actor)
+        await outbox.retry_reply(pool, ticket_id, retried_by=actor, demo_mode=settings.demo_mode)
         return await service.get_ticket(pool, ticket_id, active_embedding_model(settings))
     except (outbox.ReplyNotFound, service.TicketNotFound) as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="ticket not found") from error

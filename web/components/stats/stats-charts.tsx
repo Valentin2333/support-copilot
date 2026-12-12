@@ -77,7 +77,7 @@ export function StatsCharts({ stats }: { stats: Stats }) {
   const rateSummary =
     rated.length === 0
       ? "No decided tickets in this window, so there is no approval rate yet."
-      : `Share of each day's decided tickets whose reply was sent, per day (UTC). ${plural(rated.length, "day")} with decisions.`;
+      : `Share of each day's decided tickets that were approved or auto-approved, per day (UTC). ${plural(rated.length, "day")} with decisions.`;
 
   const costPeak = busiest(daily, (day) => day.cost_usd);
   const costSummary =

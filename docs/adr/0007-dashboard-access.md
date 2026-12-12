@@ -94,6 +94,8 @@ The test form posts to its own signed route, `POST /webhooks/test-form`, which s
 
 ## What the public demo (milestone 9) still needs
 
+_Update, milestone 9: the spend cap, the API-side demo flag, the no-email rule and the daily reset are now built; see [ADR 0009](0009-public-demo-safeguards.md). The list below is kept as it was written. Per-visitor limits behind a proxy and private hosting for the API remain deployment requirements._
+
 The test-form caps bound how many tickets visitors can create, not what they cost. Before the demo is public:
 
 - **A global LLM spend cap**: a daily budget in dollars across every caller, checked against `llm_calls.cost_usd` before each real call, refusing (or falling back to mock mode) once spent, with a daily reset at a fixed UTC hour. Per-ticket costs vary with retries and fallbacks (ADR 0004), so a ticket count alone does not bound spend.

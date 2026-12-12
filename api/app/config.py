@@ -87,6 +87,23 @@ class Settings(BaseSettings):
     report_hour_utc: int = Field(default=2, ge=0, le=23)
     report_grace_days: int = Field(default=7, ge=0, le=60)
 
+    # Daily LLM budget (app/llm/daily_budget.py, docs/adr/0009-public-demo-safeguards.md):
+    # in US dollars per UTC day, across every caller that logs its LLM calls (the API, the
+    # demo seed and reset, process_pending). Before each real (non-mock) call, today's
+    # logged cost is summed; at or over the budget the call is refused and the ticket fails
+    # with "daily LLM budget reached" (reprocess it the next day). 0 allows no real call at
+    # all. There is deliberately no "unlimited": raise the number instead.
+    llm_daily_budget_usd: float = Field(default=1.0, ge=0, le=1000)
+
+    # Public demo (docs/adr/0009-public-demo-safeguards.md, docs/runbooks/demo.md). When
+    # true: the API never emails a reply (the outbox hands out nothing and approved replies
+    # are recorded as not sent), and every day at DEMO_RESET_HOUR_UTC it deletes all
+    # tickets and their derived data and re-runs the demo seed. The seed runs in mock mode
+    # only, unless DEMO_RESET_ALLOW_REAL_LLM is true (then it spends from the budget above).
+    demo_mode: bool = False
+    demo_reset_hour_utc: int = Field(default=3, ge=0, le=23)
+    demo_reset_allow_real_llm: bool = False
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -368,3 +368,40 @@ A: Because anything the browser has, the user has. A backend-for-frontend keeps 
 
 **Q: How would you rate-limit a login form, and what goes wrong?**
 A: Count failed attempts per client and overall, in a sliding window, and check and record atomically so parallel guesses cannot all slip through. The hard part is identifying the client: `X-Forwarded-For` is set by whoever sends the request unless a proxy you control overwrites it, so trust it only for a configured number of proxy hops. Without that, per-client limits collapse into a global one, which caps guessing but lets an attacker lock everyone out for a minute at a time; existing sessions keep working, and I documented that trade-off rather than check passwords while locked, which would allow unlimited guessing.
+
+## Milestone 9: Release and the public demo
+
+### What was built
+
+- **A README for a two-minute read**: what the copilot does, screenshots taken on a fresh seeded database, a system diagram, the key decisions with links to their ADRs, the mock-mode eval numbers copied from the committed report, a quick start, and honest known limits. `docs/architecture.md` adds the agent graph, the ticket and outbox state machines and a code map, all checked against the code.
+- **Public-demo safeguards enforced by the API**, not just shown by the dashboard ([ADR 0009](adr/0009-public-demo-safeguards.md)). With `DEMO_MODE=true` no reply is ever emailed (the outbox hands out nothing, approved replies are stored as not sent with the reason, retries are refused), and every day at `DEMO_RESET_HOUR_UTC` the API deletes all tickets and re-seeds the sample data under a Postgres advisory lock.
+- **A daily LLM budget in every mode** (`LLM_DAILY_BUDGET_USD`, default $1). Before each real model attempt the API sums today's logged spend; once it is reached no real call is made and the ticket fails with `failure_reason = "llm_budget"`, ready to reprocess after midnight UTC.
+- **The dashboard follows the API.** The demo banner, the approval and delivery copy and the budget notices come from `GET /dashboard/config`. The sign-in page shows the demo password only when both the dashboard and the API say demo mode; otherwise the banner warns that replies may be emailed.
+- A fix to our own merge gate: it could not list the files of a PR with more than 300 changes, so it now pages through the files API and refuses if the count does not match.
+
+### The key concepts, in plain words
+
+- **Enforce where the side effect happens.** A banner that says "no emails are sent" is a promise; the outbox refusing to hand out work is a guarantee. The no-email rule lives in three places in the API (queueing, claiming, retrying), each with a required `demo_mode` argument so a new caller cannot forget it.
+- **Fail closed on money.** If today's spend cannot be read, or the budget was never set up, real calls are refused. The only exceptions (the eval suite, policy ingest) opt out by name with `unmetered()`, so forgetting is loud, not free.
+- **Count what you might have paid for.** A call with no known price still counts at a small estimate if it returned tokens, succeeded or timed out. Plain errors count zero, so a provider outage cannot use up the budget.
+- **A reset must not reset the limits.** Deleting today's call log or test-form runs along with the tickets would hand out a fresh budget at every reset, so those rows survive, detached from their tickets.
+- **Two flags that must agree are a hazard.** The dashboard and the API each have `DEMO_MODE`. The dangerous combination is a dashboard that shows the password while the API still emails customers, so the dashboard now asks the API and withholds the password unless both agree.
+
+### Read these, in this order
+
+1. `docs/adr/0009-public-demo-safeguards.md`: the four safeguards, the overshoot bound and the misconfigurations.
+2. `api/app/llm/daily_budget.py`: the ledger, the spend query and `unmetered()`.
+3. `api/app/demo/reset.py`: one transaction, a session advisory lock, and what is kept on purpose.
+4. `web/lib/server/demo-access.ts`: when the sign-in page may show the demo password.
+
+### What broke and how it was fixed
+
+The local merge gate refused the 480-file dashboard PR because `gh pr diff` will not list more than 300 files. It failed closed, as designed; it was fixed in its own PR with a count check, rather than worked around. The first review of the safeguards found that during shutdown the budget was removed before the reset scheduler stopped, that a missing budget setup allowed every call, and that a successful call with no usage data counted as free. The full-branch review found that the fallback banner promised "the password is shown on the sign-in page" in exactly the state where it is not, and that the dashboard's 30-second poll ran a spend query even in mock mode. The design review found an approval-rate label that said "sent" although the metric counts decisions, which is false in demo mode. Each has a fix and a test.
+
+### Interview practice
+
+**Q: You put a public demo of an LLM app online. How do you stop it costing you money?**
+A: A hard daily budget checked before every real model call, computed from the call log I already keep: retries, fallbacks and embeddings all count, unknown prices count at a conservative estimate, and if the spend cannot be read the call is refused. When it is reached the request fails visibly and can be retried after the reset, rather than silently falling back. On top of that: per-visitor and global rate limits on anything that starts a run, nothing unauthenticated that can start one, and a daily reset that deliberately keeps today's spend so it cannot refill the budget. I also state the overshoot bound honestly: calls already in flight when the limit is crossed still complete.
+
+**Q: Your dashboard has a demo flag and so does your API. What can go wrong?**
+A: They can disagree. If the API is in demo mode and the dashboard is not, nothing is emailed but nobody is told; annoying, not harmful. If the dashboard is in demo mode and the API is not, the dashboard would publish the sign-in password while approvals still email real customers. So the side effect is enforced by the API, the dashboard reads the API's flag instead of trusting its own, it withholds the password unless both agree, and it logs a warning for the operator. Where two settings must match, make the dangerous mismatch fail closed and visible.

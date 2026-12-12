@@ -27,9 +27,10 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 
 from app.agent.nodes import AgentDeps, AgentNodes, route_after_classify, route_after_gate
-from app.agent.schemas import HumanDecision, ResumePayload, TicketInput
+from app.agent.schemas import FailureReason, HumanDecision, ResumePayload, TicketInput
 from app.agent.state import AgentState, initial_state
 from app.llm.chat import LLMError
+from app.llm.daily_budget import DailyBudgetError, DailyBudgetReached
 from app.llm.embeddings import EmbeddingError
 
 logger = logging.getLogger(__name__)
@@ -46,10 +47,13 @@ class Node(Protocol):
 class AgentNodeError(RuntimeError):
     """A node failed. `safe_message` can be stored and shown; details are in the log."""
 
-    def __init__(self, node: str, safe_message: str) -> None:
+    def __init__(
+        self, node: str, safe_message: str, failure_reason: FailureReason | None = None
+    ) -> None:
         super().__init__(f"{node}: {safe_message}")
         self.node = node
         self.safe_message = f"{node} failed: {safe_message}"
+        self.failure_reason = failure_reason  # machine-readable; stored with the ticket
 
 
 class NotAwaitingApproval(RuntimeError):
@@ -105,15 +109,22 @@ def guarded(name: str, node: Node) -> Node:
                 state["ticket"]["ticket_id"],
                 type(error).__name__,
             )
-            raise AgentNodeError(name, safe_error_message(error)) from error
+            raise AgentNodeError(name, safe_error_message(error), failure_reason(error)) from error
 
     return run
 
 
+def failure_reason(error: Exception) -> FailureReason | None:
+    """The machine-readable reason, decided by the exception's type, never its text."""
+    if isinstance(error, DailyBudgetReached):
+        return "llm_budget"
+    return None
+
+
 def safe_error_message(error: Exception) -> str:
     """A short message without provider or database details (those can leak data)."""
-    if isinstance(error, LLMError):
-        return str(error)  # LLMError messages are written to be safe
+    if isinstance(error, LLMError | DailyBudgetError):
+        return str(error)  # their messages are written to be safe
     if isinstance(error, EmbeddingError):
         return "the embedding service failed"
     if isinstance(error, psycopg.Error):

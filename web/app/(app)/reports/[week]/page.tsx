@@ -152,7 +152,7 @@ function headlineKpis(m: WeeklyMetrics): Kpi[] {
     {
       label: "Approval rate",
       value: rate(m.approvals.approval_rate),
-      context: "replies sent of decided tickets",
+      context: "approved or auto-approved, of decided tickets",
     },
     {
       label: "Time to decision",

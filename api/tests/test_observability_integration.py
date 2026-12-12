@@ -38,7 +38,8 @@ from app.tickets import service
 from app.tickets.models import NewTicket
 from tests.dashboard import TEST_DASHBOARD_SECRET, dashboard_client
 
-pytestmark = pytest.mark.integration
+# Real-mode calls with a faked provider and no spend ledger: outside the daily budget.
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("unmetered_llm")]
 
 TICKET_SUBJECT = "Where is my order #1042?"
 TICKET_BODY = "Hi, when will order #1042 arrive? My card ends in 4242. Thanks, Zoë Quist"
@@ -203,7 +204,7 @@ def test_ticket_detail_and_list_show_llm_usage_without_storing_text(
             created = await service.create_ticket(pool, new_ticket())
             agent = create_ticket_agent(pool, prepared_database, SeedOrdersProvider())
             async with llm_call_logging(PostgresCallLog(pool), prepared_database):
-                await service.process_ticket(pool, agent, created.ticket.id)
+                await service.process_ticket(pool, agent, created.ticket.id, demo_mode=False)
             return created.ticket.id
         finally:
             await pool.close()

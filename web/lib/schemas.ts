@@ -92,6 +92,9 @@ export const ticketSummary = z.object({
   created_at: isoDateTime,
   updated_at: isoDateTime,
   llm_cost_usd: z.number().nullable().optional(),
+  // Why a failed ticket failed: "llm_budget" or null (migration 0009, DESIGN G-16, D-51). A
+  // plain string so a new reason never makes a ticket unreadable; absent on an older API.
+  failure_reason: z.string().nullable().optional(),
 });
 export type TicketSummary = z.infer<typeof ticketSummary>;
 
@@ -172,11 +175,29 @@ export const ticketCounts = z.object({
 });
 export type TicketCounts = z.infer<typeof ticketCounts>;
 
+/** The daily LLM budget (api/app/dashboard/routes.py `LLMBudget`, ADR 0009). */
+export const llmBudget = z.object({
+  daily_budget_usd: z.number(),
+  /** False in mock mode: nothing is spent, so no budget UI is shown (D-49). */
+  applies: z.boolean(),
+  /** Null when the API could not read today's spend. */
+  spent_today_usd: z.number().nullable(),
+  unpriced_calls_today: z.number().int().nullable(),
+  /** Null when unknown; only `true` shows the budget-reached states. */
+  reached: z.boolean().nullable(),
+  resets_at: isoDateTime,
+});
+export type LLMBudget = z.infer<typeof llmBudget>;
+
 export const dashboardConfig = z.object({
   auto_approve_threshold: z.number().min(0).max(1),
   llm_mock: z.boolean(),
   test_form_max_per_hour: z.number().int(),
   test_form_max_per_day: z.number().int(),
+  // Milestone 9 (ADR 0009). Defaults keep an older API readable: no demo, no budget UI.
+  demo_mode: z.boolean().default(false),
+  demo_reset_at: isoDateTime.nullable().default(null),
+  llm_budget: llmBudget.nullable().default(null),
 });
 export type DashboardConfig = z.infer<typeof dashboardConfig>;
 

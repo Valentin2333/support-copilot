@@ -24,7 +24,13 @@ import { filtersToQuery, parseFilters, type QueueFilters } from "@/lib/views";
  * "Show" button (DESIGN 15.2).
  */
 
-type Summary = { needs_approval: number; replies_failed: number; replies_stuck: number };
+type Summary = {
+  needs_approval: number;
+  replies_failed: number;
+  replies_stuck: number;
+  /** "00:00" while the daily LLM budget is reached (UTC), else null (D-49). */
+  budget_reached_until?: string | null;
+};
 
 type QueueState = {
   filters: QueueFilters;

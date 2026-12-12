@@ -15,6 +15,9 @@ from pydantic import SecretStr
 from app.config import Settings
 from app.llm.embeddings import EMBEDDING_BATCH_SIZE, EmbeddingError, embed_texts
 
+# The provider is faked here; these tests exercise real-mode code without a spend ledger.
+pytestmark = pytest.mark.usefixtures("unmetered_llm")
+
 FAKE_KEY = "sk-test-not-a-real-key"
 REAL_SETTINGS = Settings(
     llm_mock=False, openrouter_api_key=SecretStr(FAKE_KEY), embedding_model="openrouter/test/model"

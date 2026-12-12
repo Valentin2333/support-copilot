@@ -4,6 +4,7 @@ import { BookOpenText } from "@phosphor-icons/react/ssr";
 import { Badge, Tag } from "@/components/ui/badge";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Disclosure } from "@/components/ui/disclosure";
+import { citationPath } from "@/lib/citation-path";
 import type { Citation } from "@/lib/schemas";
 import { Section } from "./section";
 
@@ -30,9 +31,7 @@ export function Citations({ citations }: { citations: Citation[] }) {
                     aria-hidden="true"
                     className="mt-0.5 shrink-0 text-icon"
                   />
-                  <span>
-                    {citation.doc_title} › {citation.heading}
-                  </span>
+                  <span>{citationPath(citation.doc_title, citation.heading)}</span>
                 </p>
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="font-mono text-caption text-fg-secondary wrap-anywhere">

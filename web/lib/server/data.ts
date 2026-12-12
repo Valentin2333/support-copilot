@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import {
   type Category,
   dashboardConfig,
@@ -47,13 +48,22 @@ export function getTicketCounts() {
   return apiRequest("/tickets/summary", ticketCounts, { timeoutMs: 5_000 });
 }
 
-export async function getAutoApproveThreshold(): Promise<number> {
-  const result = await apiRequest("/dashboard/config", dashboardConfig, { timeoutMs: 5_000 });
-  return result.ok ? result.data.auto_approve_threshold : DEFAULT_AUTO_APPROVE_THRESHOLD;
+/**
+ * `GET /dashboard/config`, read once per request: the shell (demo banner), the page and the
+ * not-found view all ask for it.
+ */
+export const getDashboardConfig = cache(() =>
+  apiRequest("/dashboard/config", dashboardConfig, { timeoutMs: 5_000 }),
+);
+
+/** The config, or null when it cannot be read (callers then claim no demo or budget state). */
+export async function readDashboardConfig() {
+  const result = await getDashboardConfig();
+  return result.ok ? result.data : null;
 }
 
-export function getDashboardConfig() {
-  return apiRequest("/dashboard/config", dashboardConfig, { timeoutMs: 5_000 });
+export function autoApproveThreshold(config: { auto_approve_threshold: number } | null): number {
+  return config?.auto_approve_threshold ?? DEFAULT_AUTO_APPROVE_THRESHOLD;
 }
 
 export const STATS_WINDOWS = [7, 14, 30, 90] as const;

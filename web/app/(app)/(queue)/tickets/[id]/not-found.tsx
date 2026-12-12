@@ -1,24 +1,12 @@
-import { ArrowLeft } from "@phosphor-icons/react/ssr";
-import { PageTitle } from "@/components/shell/page-title";
-import { ButtonLink } from "@/components/ui/button";
+import { TicketNotFoundView } from "@/components/ticket/ticket-not-found";
+import { demoFacts, notFoundResetSentence } from "@/lib/demo-copy";
+import { readDashboardConfig } from "@/lib/server/data";
 
 /**
- * DESIGN 20.3, D-30 and D-48. Also rendered in place by the ticket page when the API answers 404,
- * so it carries the page's h1: after client navigation focus lands on it (DESIGN 22.2).
+ * DESIGN 20.3, D-30 and D-49. Also rendered in place by the ticket page when the API answers 404.
+ * The reset sentence appears only when the API reports demo mode and its reset time.
  */
-export default function TicketNotFound() {
-  return (
-    <div
-      className="max-w-reading space-y-3 px-4 py-10 md:px-6 xl:px-8"
-      data-testid="ticket-not-found"
-    >
-      <PageTitle className="text-title">Ticket not found</PageTitle>
-      <p className="text-body text-fg-secondary">
-        There is no ticket with this id. Check the link, or go back to the inbox.
-      </p>
-      <ButtonLink href="/inbox" icon={<ArrowLeft size={16} aria-hidden="true" />}>
-        Back to inbox
-      </ButtonLink>
-    </div>
-  );
+export default async function TicketNotFound() {
+  const config = await readDashboardConfig();
+  return <TicketNotFoundView resetSentence={notFoundResetSentence(demoFacts(config))} />;
 }

@@ -73,7 +73,10 @@ class ApprovalMetrics(BaseModel):
     edited: int
     rejected: int
     pending: int
-    approval_rate: float | None = Field(description="(auto + approved + edited) / decided.")
+    approval_rate: float | None = Field(
+        description="Approved or auto-approved, of decided tickets: (auto + approved + "
+        "edited) / decided. Counts decisions, not deliveries."
+    )
     auto_approval_rate: float | None = Field(description="auto / (decided + pending).")
     edit_rate: float | None = Field(description="edited / decided by a person.")
     rejection_rate: float | None = Field(description="rejected / decided by a person.")

@@ -12,6 +12,7 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 from app.config import get_settings
+from app.llm.daily_budget import unmetered
 from app.migrate import MIGRATIONS_DIR, run_migrations
 
 # No nightly report job in tests: tests that need it drive the scheduler themselves.
@@ -41,6 +42,14 @@ def database_url() -> str:
             pytest.fail(reason)
         pytest.skip(reason)
     return url
+
+
+@pytest.fixture
+def unmetered_llm() -> Iterator[None]:
+    """Real-mode LLM tests run without a spend ledger (the provider is faked, nothing is
+    spent), so they opt out of the daily budget's fail-closed rule, like the eval suite."""
+    with unmetered():
+        yield
 
 
 @contextmanager

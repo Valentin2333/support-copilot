@@ -109,7 +109,7 @@ WITH days AS (
 ticket_days AS (
     SELECT (received_at AT TIME ZONE 'UTC')::date AS day,
            count(*) AS tickets,
-           count(*) FILTER (WHERE decision_action IN ('auto', 'approve', 'edit')) AS sent,
+           count(*) FILTER (WHERE decision_action IN ('auto', 'approve', 'edit')) AS approved,
            count(*) FILTER (WHERE decision_action IS NOT NULL) AS decided
     FROM tickets
     WHERE received_at >= %(since)s AND received_at <= %(until)s
@@ -129,7 +129,7 @@ SELECT days.day,
        coalesce(call_days.llm_calls, 0)   AS llm_calls,
        coalesce(call_days.mock_calls, 0)  AS mock_calls,
        coalesce(call_days.cost_usd, 0)    AS cost_usd,
-       ticket_days.sent,
+       ticket_days.approved,
        ticket_days.decided
 FROM days
 LEFT JOIN ticket_days USING (day)
@@ -239,7 +239,7 @@ def daily_point(row: dict[str, Any]) -> DailyPoint:
         llm_calls=row["llm_calls"],
         mock_calls=row["mock_calls"],
         cost_usd=row["cost_usd"],
-        approval_rate=ratio(row["sent"] or 0, decided),
+        approval_rate=ratio(row["approved"] or 0, decided),
     )
 
 

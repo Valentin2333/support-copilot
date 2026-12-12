@@ -2,11 +2,15 @@ import type { Metadata } from "next";
 import { TestEmailForm } from "@/components/test-email/test-email-form";
 import { Notice } from "@/components/ui/notice";
 import { PageHeader, PageShell } from "@/components/ui/page";
+import { budgetReachedUntil, testEmailBudgetBody } from "@/lib/budget-copy";
+import { readDashboardConfig } from "@/lib/server/data";
 
 export const metadata: Metadata = { title: "Send a test email" };
 
 /** DESIGN 21.7: a ticket through the full agent and approval flow; nothing is emailed. */
-export default function TestEmailPage() {
+export default async function TestEmailPage() {
+  const config = await readDashboardConfig();
+  const budgetUntil = budgetReachedUntil(config?.llm_budget ?? null, Date.now());
   return (
     <PageShell>
       <PageHeader
@@ -17,6 +21,12 @@ export default function TestEmailPage() {
         Test tickets go through the full agent and approval flow, but their replies are never sent
         to the address you enter.
       </Notice>
+      {budgetUntil ? (
+        // D-49: the form stays usable; the ticket fails until the budget resets.
+        <Notice tone="attention" title="Daily AI budget reached" headingLevel={2}>
+          {testEmailBudgetBody(budgetUntil)}
+        </Notice>
+      ) : null}
       <div className="grid gap-8 xl:grid-cols-aside">
         <TestEmailForm />
         <aside aria-labelledby="next-heading" className="hidden space-y-2 xl:block">

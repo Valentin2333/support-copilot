@@ -36,10 +36,14 @@ export function testFormSecret(): string | null {
   return secret && secret.length >= MIN_WEBHOOK_SECRET_CHARS ? secret : null;
 }
 
-/** Shown on the sign-in page only when DEMO_MODE=true (public demo deployments). */
-export function demoMode(): { enabled: boolean; password: string | null } {
-  const enabled = process.env.DEMO_MODE === "true";
-  return { enabled, password: enabled ? dashboardPassword() : null };
+/**
+ * The dashboard's own DEMO_MODE flag. On its own it only turns on the demo banner: the sign-in
+ * page shows the password, and any copy claims demo safeguards, only when the API confirms
+ * demo mode too (lib/demo-copy.ts `demoPasswordToShow`, D-49), because the API is what
+ * enforces them.
+ */
+export function webDemoFlag(): boolean {
+  return process.env.DEMO_MODE === "true";
 }
 
 /**

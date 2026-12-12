@@ -6,8 +6,9 @@ These are the functions other parts of the system call: the signed webhook
 background; the dashboard reads tickets and posts decisions through `decide_ticket`.
 
 Approving a reply (automatically or by a person) also queues it for sending: the same
-UPDATE sets `reply_status = 'pending'` (see `reply_status_for`), and the outbox
-(app/outbox) hands it to n8n from there.
+UPDATE sets `reply_status = 'pending'` (see `delivery_columns`), and the outbox
+(app/outbox) hands it to n8n from there. With DEMO_MODE on, nothing is queued: the reply
+is recorded as not sent, with the reason in `reply_error`.
 """
 
 import asyncio
@@ -22,7 +23,7 @@ from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
 from app.agent.graph import AgentNodeError, AgentOutcome, NotAwaitingApproval, TicketAgent
-from app.agent.schemas import HumanDecision, TicketInput
+from app.agent.schemas import FailureReason, HumanDecision, TicketInput
 from app.config import Settings
 from app.llm.call_log import ticket_scope
 from app.tickets import repository
@@ -30,7 +31,6 @@ from app.tickets.models import (
     CreateTicketResult,
     FormUsage,
     NewTicket,
-    ReplyStatus,
     Ticket,
     TicketCounts,
     TicketFilters,
@@ -54,6 +54,8 @@ WEBHOOK_SOURCES: frozenset[TicketSource] = frozenset({"n8n", "test_form"})
 # shown in the dashboard only; demo and eval tickets have made-up addresses. A database
 # constraint agrees (migration 0005).
 SENDABLE_SOURCES: frozenset[TicketSource] = frozenset({"n8n"})
+# `reply_error` of an approved email reply that is not sent because DEMO_MODE is on.
+DEMO_REPLY_NOT_SENT = "not emailed: the API runs in demo mode (DEMO_MODE), which sends no replies"
 # The spend-cap windows of the test form (`create_capped_ticket`).
 ONE_HOUR = timedelta(hours=1)
 ONE_DAY = timedelta(days=1)
@@ -170,8 +172,11 @@ def seconds_until_free(oldest: datetime | None, window: timedelta, now: datetime
     return max(1, math.ceil((oldest + window - now).total_seconds()))
 
 
-async def process_ticket(pool: AsyncConnectionPool, agent: TicketAgent, ticket_id: UUID) -> Ticket:
+async def process_ticket(
+    pool: AsyncConnectionPool, agent: TicketAgent, ticket_id: UUID, *, demo_mode: bool
+) -> Ticket:
     """Run the agent on a new (or previously failed) ticket and store the result.
+    `demo_mode` (DEMO_MODE): an auto-approved reply is recorded as not sent.
 
     A ticket in any other state is returned unchanged, so calling this twice is safe.
     On failure the ticket becomes 'failed' with a short, safe error and no reply.
@@ -186,7 +191,7 @@ async def process_ticket(pool: AsyncConnectionPool, agent: TicketAgent, ticket_i
             claimed = await repository.claim_for_processing(conn, ticket_id)
             if claimed is None:
                 return await _require_ticket(conn, ticket_id)
-        return await _run_agent(pool, agent, claimed)
+        return await _run_agent(pool, agent, claimed, demo_mode=demo_mode)
     except asyncio.CancelledError:
         if claimed is not None:
             # Shielded: the release must finish even though this task is being cancelled.
@@ -195,14 +200,18 @@ async def process_ticket(pool: AsyncConnectionPool, agent: TicketAgent, ticket_i
         raise
 
 
-async def _run_agent(pool: AsyncConnectionPool, agent: TicketAgent, claimed: Ticket) -> Ticket:
+async def _run_agent(
+    pool: AsyncConnectionPool, agent: TicketAgent, claimed: Ticket, *, demo_mode: bool
+) -> Ticket:
     ticket_id = claimed.id
     try:
         # Every LLM call of this run is logged against the ticket.
         with ticket_scope(str(ticket_id)):
             outcome = await agent.start(ticket_input(claimed))
     except AgentNodeError as error:
-        return await asyncio.shield(_fail(pool, ticket_id, error.safe_message))
+        return await asyncio.shield(
+            _fail(pool, ticket_id, error.safe_message, error.failure_reason)
+        )
     except Exception as error:
         logger.error(
             "Agent run for ticket %s failed outside a node: %s", ticket_id, type(error).__name__
@@ -210,7 +219,7 @@ async def _run_agent(pool: AsyncConnectionPool, agent: TicketAgent, claimed: Tic
         message = f"agent run failed ({type(error).__name__})"
         return await asyncio.shield(_fail(pool, ticket_id, message))
 
-    columns = outcome_columns(outcome, claimed.source)
+    columns = outcome_columns(outcome, claimed.source, demo_mode=demo_mode)
     return await asyncio.shield(_save(pool, ticket_id, columns))
 
 
@@ -234,9 +243,11 @@ async def decide_ticket(
     decision: HumanDecision,
     *,
     decided_by: str,
+    demo_mode: bool,
 ) -> Ticket:
     """Apply a person's decision to a ticket that waits for approval. `decided_by` is
-    who made it (the dashboard sends the signed-in operator's name).
+    who made it (the dashboard sends the signed-in operator's name). `demo_mode`
+    (DEMO_MODE): an approved reply is recorded as not sent.
 
     The ticket row stays locked from the status check until the result is saved, so
     two decisions sent at the same time cannot both apply: the second one sees the new
@@ -258,10 +269,14 @@ async def decide_ticket(
             outcome = await agent.resume(str(ticket_id), decision, decided_by)
         except NotAwaitingApproval:
             outcome = await _finished_outcome(agent, ticket_id)
-            await repository.update_ticket(conn, ticket_id, decision_columns(outcome, source))
+            await repository.update_ticket(
+                conn, ticket_id, decision_columns(outcome, source, demo_mode=demo_mode)
+            )
             logger.warning("Ticket %s: row repaired from its finished agent run", ticket_id)
         else:
-            await repository.update_ticket(conn, ticket_id, decision_columns(outcome, source))
+            await repository.update_ticket(
+                conn, ticket_id, decision_columns(outcome, source, demo_mode=demo_mode)
+            )
             return await _require_ticket(conn, ticket_id)
     # Only reached after a repair, once the repaired row is committed.
     raise TicketNotAwaitingApproval(
@@ -315,7 +330,9 @@ async def _finished_outcome(agent: TicketAgent, ticket_id: UUID) -> AgentOutcome
     return outcome
 
 
-def decision_columns(outcome: AgentOutcome, source: TicketSource) -> dict[str, Any]:
+def decision_columns(
+    outcome: AgentOutcome, source: TicketSource, *, demo_mode: bool
+) -> dict[str, Any]:
     """The ticket columns for a run finished by a staff decision, read from the graph.
 
     An approved (or edited) reply is queued for sending in the same UPDATE.
@@ -327,7 +344,7 @@ def decision_columns(outcome: AgentOutcome, source: TicketSource) -> dict[str, A
     return {
         "status": outcome.status,
         "final_reply": final_reply,
-        "reply_status": reply_status_for(outcome.status, source, final_reply),
+        **delivery_columns(outcome.status, source, final_reply, demo_mode=demo_mode),
         "decision_action": decision["action"],
         "decided_by": decision["decided_by"],
         "decided_at": datetime.fromisoformat(decision["decided_at"]),
@@ -404,14 +421,24 @@ def ticket_input(ticket: Ticket) -> TicketInput:
     )
 
 
-def reply_status_for(status: str, source: TicketSource, final_reply: str | None) -> ReplyStatus:
-    """'pending' (queue the reply for sending) only for an approved reply to a webhook
-    ticket. This is the one place that decides whether a reply will be emailed."""
+def delivery_columns(
+    status: str, source: TicketSource, final_reply: str | None, *, demo_mode: bool
+) -> dict[str, Any]:
+    """`reply_status` and `reply_error` for a finished run. 'pending' (queue the reply for
+    sending) only for an approved reply to an email (n8n) ticket, and never in demo mode,
+    where it is recorded as not sent with the reason. This is the one place that decides
+    whether a reply will be emailed; the outbox refuses to hand out any in demo mode too."""
     approved = status in ("auto_approved", "approved") and bool(final_reply)
-    return "pending" if approved and source in SENDABLE_SOURCES else "none"
+    if not approved or source not in SENDABLE_SOURCES:
+        return {"reply_status": "none", "reply_error": None}
+    if demo_mode:
+        return {"reply_status": "none", "reply_error": DEMO_REPLY_NOT_SENT}
+    return {"reply_status": "pending", "reply_error": None}
 
 
-def outcome_columns(outcome: AgentOutcome, source: TicketSource) -> dict[str, Any]:
+def outcome_columns(
+    outcome: AgentOutcome, source: TicketSource, *, demo_mode: bool
+) -> dict[str, Any]:
     """The ticket columns for a finished or paused agent run.
 
     An auto-approved reply is queued for sending in the same UPDATE.
@@ -432,12 +459,13 @@ def outcome_columns(outcome: AgentOutcome, source: TicketSource) -> dict[str, An
         "approval_reasons": state.get("approval_reasons", []),
         "final_reply": None,
         "reply_status": "none",
+        "reply_error": None,
     }
     if outcome.status == "auto_approved":
         final_reply = state.get("final_reply")
         columns |= {
             "final_reply": final_reply,
-            "reply_status": reply_status_for(outcome.status, source, final_reply),
+            **delivery_columns(outcome.status, source, final_reply, demo_mode=demo_mode),
             "decision_action": "auto",
             "decided_by": AUTO_DECIDER,
             "decided_at": datetime.now(UTC),
@@ -467,7 +495,12 @@ async def _release(pool: AsyncConnectionPool, ticket_id: UUID) -> None:
         logger.error("Could not release interrupted ticket %s: %s", ticket_id, type(error).__name__)
 
 
-async def _fail(pool: AsyncConnectionPool, ticket_id: UUID, message: str) -> Ticket:
+async def _fail(
+    pool: AsyncConnectionPool,
+    ticket_id: UUID,
+    message: str,
+    failure_reason: FailureReason | None = None,
+) -> Ticket:
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
-        await repository.mark_failed(conn, ticket_id, message)
+        await repository.mark_failed(conn, ticket_id, message, failure_reason)
         return await _require_ticket(conn, ticket_id)

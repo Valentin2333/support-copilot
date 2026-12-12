@@ -179,6 +179,7 @@ test.describe("decisions", () => {
   });
 
   test("a failed reply can be retried (real outbox round trip)", async ({ page }) => {
+    test.skip(process.env.E2E_DEMO === "true", "the demo never emails (public-demo.spec.ts)");
     // Only n8n tickets are emailed, so this one comes in through the signed n8n webhook.
     const { id } = await createN8nTicket(EMAILS.unknownOrder, "retry");
     expect((await waitUntilProcessed(id)).status).toBe("awaiting_approval");

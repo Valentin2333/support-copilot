@@ -86,7 +86,8 @@ def approvals_section(m: WeeklyMetrics) -> str:
             f"| Auto-approved / approved / edited / rejected | "
             f"{a.auto_approved} / {a.approved} / {a.edited} / {a.rejected} |",
             f"| Waiting for a person | {a.pending} |",
-            f"| Approval rate (reply sent, of decided) | {pct(a.approval_rate)} |",
+            "| Approval rate (approved or auto-approved, of decided tickets) | "
+            f"{pct(a.approval_rate)} |",
             f"| Auto-approval rate (of decided + waiting) | {pct(a.auto_approval_rate)} |",
             f"| Edit rate (of a person's decisions) | {pct(a.edit_rate)} |",
             f"| Rejection rate (of a person's decisions) | {pct(a.rejection_rate)} |",

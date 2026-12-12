@@ -300,6 +300,18 @@ def test_approval_rates_and_decision_times() -> None:
     assert a.decision_time_p90_s == pytest.approx(37 * 60)
 
 
+def test_the_approval_rate_is_labelled_as_decisions_not_deliveries() -> None:
+    # D-52: approved replies are not always sent (demo mode, test tickets), so the label
+    # must not say "sent".
+    decided_at = MONDAY + timedelta(hours=10)
+    rows = [ticket(status="approved", decision_action="approve", decided_at=decided_at)]
+
+    markdown = render_markdown(metrics(rows))
+
+    assert "| Approval rate (approved or auto-approved, of decided tickets) | " in markdown
+    assert "reply sent" not in markdown
+
+
 def test_reply_delivery_rates_count_only_replies_to_send() -> None:
     rows = [
         ticket(reply_status="none"),

@@ -5,6 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, TextArea } from "@/components/ui/fields";
 import { Notice } from "@/components/ui/notice";
+import {
+  moneyConfirmLabel,
+  moneyEmailLine,
+  quickApproveCopy,
+  type SendMode,
+} from "@/lib/demo-copy";
 import { APPROVAL_REASON, reasonExplanation } from "@/lib/labels";
 import type { ApprovalReason, OrderSnapshot } from "@/lib/schemas";
 import { MoneyFacts } from "./approval-slip";
@@ -17,7 +23,7 @@ export function QuickApproveDialog({
   onConfirm,
   busy,
   recipient,
-  testTicket,
+  mode,
   error,
 }: {
   open: boolean;
@@ -25,15 +31,16 @@ export function QuickApproveDialog({
   onConfirm: () => void;
   busy: boolean;
   recipient: string;
-  testTicket: boolean;
+  mode: SendMode;
   error: string | null;
 }) {
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const copy = quickApproveCopy(mode);
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title={testTicket ? "Approve this reply?" : "Approve and send this reply?"}
+      title={copy.title}
       initialFocus={confirmRef}
       testId="quick-approve-dialog"
       onSubmitShortcut={onConfirm}
@@ -41,17 +48,13 @@ export function QuickApproveDialog({
         <>
           <Button onClick={onClose}>Cancel</Button>
           <Button ref={confirmRef} variant="primary" loading={busy} onClick={onConfirm}>
-            {testTicket ? "Approve" : "Approve and send"}
+            {copy.confirm}
           </Button>
         </>
       }
     >
       <p className="text-fg wrap-anywhere">To: {recipient}</p>
-      <p>
-        {testTicket
-          ? "Test ticket: nothing is emailed."
-          : "The reply is queued and sent by the outbox."}
-      </p>
+      <p>{copy.line}</p>
       {error ? (
         <Notice tone="danger" headingLevel={null} alert>
           {error}
@@ -77,7 +80,7 @@ export function MoneyApproveDialog({
   order,
   edited,
   editorNote = "",
-  testTicket,
+  mode,
   thresholdPercent,
   error,
 }: {
@@ -90,7 +93,7 @@ export function MoneyApproveDialog({
   edited: boolean;
   /** The note typed in the reply editor; shown read-only when `edited`. */
   editorNote?: string;
-  testTicket: boolean;
+  mode: SendMode;
   thresholdPercent: number;
   error: string | null;
 }) {
@@ -102,7 +105,8 @@ export function MoneyApproveDialog({
   const moneyReasons = reasons.filter((reason) => APPROVAL_REASON[reason]?.group === "money");
   const needsCheck = reasons.includes("draft_promises_money");
   const blocked = needsCheck && !checked;
-  const confirmLabel = edited ? "Send edited reply" : testTicket ? "Approve" : "Approve and send";
+  const confirmLabel = moneyConfirmLabel(mode, edited);
+  const emailLine = moneyEmailLine(mode);
 
   function confirm() {
     if (blocked) {
@@ -195,6 +199,7 @@ export function MoneyApproveDialog({
           )}
         </Field>
       )}
+      {emailLine ? <p data-testid="money-email-line">{emailLine}</p> : null}
       {error ? (
         <Notice tone="danger" headingLevel={null} alert>
           {error}

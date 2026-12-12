@@ -14,6 +14,7 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
+from app.config import Settings
 from app.intake.signing import SIGNED_RESPONSES, signed_endpoint_docs, signed_json
 from app.outbox import service
 from app.outbox.models import ClaimRequest, OutboxReply, ReplyDelivery, ResultReport
@@ -35,9 +36,13 @@ async def claim(
     request: Request, body: Annotated[ClaimRequest, Depends(signed_json(ClaimRequest, "outbox"))]
 ) -> list[OutboxReply]:
     """Claim up to `limit` approved replies to send. Repeating a claim_id returns the
-    replies of that claim still waiting for a result, and claims nothing new."""
+    replies of that claim still waiting for a result, and claims nothing new. With
+    DEMO_MODE on, always an empty list: the demo never emails anyone."""
+    settings: Settings = request.app.state.settings
     try:
-        return await service.claim_replies(_pool(request), body.claim_id, body.limit)
+        return await service.claim_replies(
+            _pool(request), body.claim_id, body.limit, demo_mode=settings.demo_mode
+        )
     except (PoolTimeout, psycopg.Error) as error:
         raise _database_unavailable(error) from error
 

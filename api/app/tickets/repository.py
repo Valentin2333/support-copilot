@@ -16,6 +16,7 @@ from psycopg import AsyncConnection, sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from app.agent.schemas import FailureReason
 from app.tickets.models import (
     FormUsage,
     LLMUsage,
@@ -45,6 +46,7 @@ SUMMARY_COLUMNS = (
     "approval_reasons",
     "decision_action",
     "reply_status",
+    "failure_reason",
     "created_at",
     "updated_at",
 )
@@ -117,6 +119,7 @@ UPDATABLE_COLUMNS = frozenset(
         "decided_at",
         "decision_note",
         "reply_status",
+        "reply_error",
     }
 )
 _JSONB_COLUMNS = frozenset({"order_snapshot", "citations", "tool_calls", "approval_reasons"})
@@ -236,7 +239,8 @@ async def claim_for_processing(conn: AsyncConnection, ticket_id: UUID) -> Ticket
     """
     query = sql.SQL(
         """
-        UPDATE tickets SET status = 'processing', error = NULL, updated_at = now()
+        UPDATE tickets
+        SET status = 'processing', error = NULL, failure_reason = NULL, updated_at = now()
         WHERE id = %(id)s AND status IN ('received', 'failed')
         RETURNING {columns}
         """
@@ -267,7 +271,8 @@ async def ticket_ids_to_process(
 
 
 async def update_ticket(conn: AsyncConnection, ticket_id: UUID, values: dict[str, Any]) -> None:
-    """Set the given columns (and clear `error`). Column names come from code, not input."""
+    """Set the given columns (and clear `error` and `failure_reason`). Column names come
+    from code, not input."""
     unknown = set(values) - UPDATABLE_COLUMNS
     if unknown:
         raise ValueError(f"not updatable ticket columns: {sorted(unknown)}")
@@ -276,7 +281,8 @@ async def update_ticket(conn: AsyncConnection, ticket_id: UUID, values: dict[str
         for column in values
     )
     query = sql.SQL(
-        "UPDATE tickets SET {assignments}, error = NULL, updated_at = now() WHERE id = %(id)s"
+        "UPDATE tickets SET {assignments}, error = NULL, failure_reason = NULL, "
+        "updated_at = now() WHERE id = %(id)s"
     ).format(assignments=assignments)
     params = {column: _adapt(column, value) for column, value in values.items()}
     await conn.execute(query, {**params, "id": ticket_id})
@@ -291,15 +297,22 @@ async def mark_for_reprocessing(conn: AsyncConnection, ticket_id: UUID, requeste
     )
 
 
-async def mark_failed(conn: AsyncConnection, ticket_id: UUID, error: str) -> None:
-    """Record a failure. Clears any reply, so nothing half-finished can be sent."""
+async def mark_failed(
+    conn: AsyncConnection,
+    ticket_id: UUID,
+    error: str,
+    failure_reason: FailureReason | None = None,
+) -> None:
+    """Record a failure, with its machine-readable reason if it has one. Clears any reply,
+    so nothing half-finished can be sent."""
     await conn.execute(
         """
         UPDATE tickets
-        SET status = 'failed', error = %(error)s, final_reply = NULL, updated_at = now()
+        SET status = 'failed', error = %(error)s, failure_reason = %(reason)s,
+            final_reply = NULL, updated_at = now()
         WHERE id = %(id)s
         """,
-        {"id": ticket_id, "error": error},
+        {"id": ticket_id, "error": error, "reason": failure_reason},
     )
 
 
