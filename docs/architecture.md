@@ -26,7 +26,7 @@ flowchart LR
         outbox["/outbox/claim<br/>/outbox/{id}/result"]
         chat["ChatClient<br/>retries, fallback, call log"]
         orders["OrdersProvider<br/>seed Shopify-style orders"]
-        sched["Nightly weekly report"]
+        sched["Schedulers: nightly weekly report,<br/>daily demo reset (DEMO_MODE only)"]
     end
 
     db[("PostgreSQL 17 + pgvector<br/>tickets, policy_chunks,<br/>llm_calls, weekly_reports,<br/>LangGraph checkpoints")]
@@ -181,7 +181,7 @@ stateDiagram-v2
 ```mermaid
 stateDiagram-v2
     [*] --> none
-    none --> pending: approved or auto_approved, source n8n (same UPDATE as the decision)
+    none --> pending: approved or auto_approved, source n8n, DEMO_MODE off (same UPDATE as the decision)
     pending --> sending: POST /outbox/claim
     sending --> sent: result sent = true
     sending --> failed: result sent = false
@@ -190,11 +190,12 @@ stateDiagram-v2
     sent --> [*]
 ```
 
-- `reply_status_for()` in `app/tickets/service.py` is the one place that queues a reply. A check constraint repeats the rule in the database: anything other than `none` needs an approved ticket with a final reply and `source = 'n8n'`. Rejected, test-form, demo and eval tickets stay `none`.
+- `delivery_columns()` in `app/tickets/service.py` is the one place that queues a reply. A check constraint repeats the rule in the database: anything other than `none` needs an approved ticket with a final reply and `source = 'n8n'`. Rejected, test-form, demo and eval tickets stay `none`.
 - A claim takes up to `limit` pending replies (1 to 20, default 10) with `FOR UPDATE SKIP LOCKED`, oldest decision first, and records the `claim_id`. Repeating a claim id returns that claim's replies still in `sending` and never claims more.
 - A result must name the current claim id. Repeating the same result is a no-op; a different result, or a result for an old claim, is a 409.
 - There is no timeout-based reclaim. If n8n sent the email and crashed before reporting, an automatic retry would email the customer twice. The dashboard shows stuck and failed replies, and an operator's retry is recorded in `reply_retried_by`.
 - The reply goes to the ticket's stored From address. The intake payload has no `Reply-To` field and rejects unknown fields.
+- With `DEMO_MODE=true` nothing is ever sent: an approved n8n reply stays `none` with the reason in `reply_error`, `/outbox/claim` always answers an empty list and an operator's retry is refused ([ADR 0009](adr/0009-public-demo-safeguards.md)).
 
 ## 6. Retrieval
 
@@ -209,6 +210,7 @@ stateDiagram-v2
 - Every chat call goes through `ChatClient.complete()` (`app/llm/chat.py`): LiteLLM to OpenRouter in real mode, a deterministic function in mock mode. The answer is validated against a Pydantic model; an invalid answer gets one more attempt.
 - Transient errors are retried with full-jitter exponential backoff, then an optional fallback model gets one attempt, all inside a 90-second deadline per call ([ADR 0004](adr/0004-observability-and-resilience.md)).
 - Every attempt, including retries, fallbacks and mock calls, is one row in `llm_calls`: purpose, models requested and used, tokens, cost and its source, latency, status and error class. An unknown cost is stored as null, never as zero. Prompt and completion text, customer details and provider error messages are not logged.
+- A daily budget (`LLM_DAILY_BUDGET_USD`, `app/llm/daily_budget.py`) is checked before every real attempt, including retries, the fallback model and embedding batches. Once today's logged spend reaches it, no real call is made and the ticket fails with `failure_reason = 'llm_budget'`, ready to reprocess after midnight UTC. Calls with an unknown price count at a small estimate, and a spend that cannot be read refuses the call ([ADR 0009](adr/0009-public-demo-safeguards.md)).
 - `/stats` aggregates these live; the weekly report (`app/analytics/`, Pandas) stores a Monday-to-Monday snapshot in `weekly_reports`, regenerated nightly at `REPORT_HOUR_UTC` ([ADR 0006](adr/0006-analytics-and-baseline.md)).
 
 ## 8. Where the code lives
@@ -222,7 +224,8 @@ stateDiagram-v2
 | Outbox | `api/app/outbox/service.py`, `repository.py`, `routes.py` |
 | Dashboard token and actor header | `api/app/auth/` |
 | Retrieval | `api/app/rag/` |
-| LLM client, retries, call log | `api/app/llm/` |
+| LLM client, retries, call log, daily budget | `api/app/llm/` (`daily_budget.py` for the budget) |
+| Public demo reset and scheduler | `api/app/demo/` |
 | Orders interface and seed provider | `api/app/orders/provider.py`, `api/seed/orders.json` |
 | Weekly report and scheduler | `api/app/analytics/` |
 | Baseline classifier | `api/app/ml/` |

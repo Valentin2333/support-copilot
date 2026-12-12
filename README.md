@@ -141,7 +141,7 @@ Backend, in `api/` (Python 3.12, uv). Start the database first with `docker comp
 | Weekly report | `uv run python -m app.analytics.weekly_report [--week YYYY-MM-DD] [--out PATH]` |
 | Run the API | `uv run uvicorn app.main:app --reload --loop asyncio:SelectorEventLoop` (the selector loop is needed on Windows) |
 
-Commands that would call a model refuse a real one unless given `--allow-real-llm`.
+The seed, reset, `process_pending` and eval commands refuse a real model unless given `--allow-real-llm`. Policy ingest has no such guard: with `LLM_MOCK=false` it embeds the policies with the real model (a few cents at most), and the Docker entrypoint runs it on every start, skipping chunks that have not changed.
 
 Eval suite, from the repository root:
 
@@ -222,7 +222,7 @@ The demo is **not deployed**. Hosting it needs accounts and, with a real model, 
 - **No Content-Security-Policy yet.** Next.js's inline scripts need per-request nonces. The other security headers are set.
 - **Single-instance assumptions.** The dashboard's rate limits are in memory, sessions cannot be revoked before they expire (12 hours) except by rotating `SESSION_SECRET`, and operators share one password with self-declared names. Per-user accounts (OIDC) would replace the sign-in.
 - **Operational gaps.** A ticket left in `processing` by a hard kill is reset by hand (runbook). LangGraph checkpoints are never pruned. SPF, DKIM and DMARC results are not checked; the reply always goes to the From address, so a forged sender gets nothing back. There is no circuit breaker for a provider outage.
-- **Not deployed.** A public deployment needs a global LLM spend cap, a reverse proxy configured for `TRUSTED_PROXY_HOPS`, and the API on a private network ([ADR 0007](docs/adr/0007-dashboard-access.md)).
+- **Not deployed.** A public deployment still needs a reverse proxy configured for `TRUSTED_PROXY_HOPS` and the API on a private network ([ADR 0007](docs/adr/0007-dashboard-access.md)); the spend cap and the demo safeguards are built ([ADR 0009](docs/adr/0009-public-demo-safeguards.md)).
 
 ## Further reading
 
