@@ -32,7 +32,8 @@ class ApprovalStats(BaseModel):
     rejected: int
     pending: int = Field(description="Waiting for a person right now.")
     approval_rate: float | None = Field(
-        description="Replies sent (auto + approved + edited) / all decided tickets."
+        description="Approved or auto-approved, of decided tickets: (auto + approved + "
+        "edited) / decided. Counts decisions, not deliveries."
     )
     auto_approval_rate: float | None = Field(
         description="Auto-approved / (decided + pending): how much needs no person."
@@ -100,7 +101,8 @@ class DailyPoint(BaseModel):
     mock_calls: int
     cost_usd: float = Field(description="Known cost of real calls made that day.")
     approval_rate: float | None = Field(
-        description="Of that day's tickets that are decided: share whose reply was sent."
+        description="Of that day's decided tickets: share approved or auto-approved "
+        "(a decision, not a delivery)."
     )
 
 
