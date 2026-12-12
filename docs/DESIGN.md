@@ -166,7 +166,7 @@ not-found, error            global and per-route
 |---|---|---|
 | `needs-approval` | Needs approval | `status=awaiting_approval` |
 | `all` | All | none |
-| `processing` | Processing | `status=processing` (tickets still `received` appear only in All; see gap G-5) |
+| `processing` | Processing | `status=received&status=processing` (G-5 resolved) |
 | `auto-approved` | Auto-approved | `status=auto_approved` |
 | `approved` | Approved | `status=approved` |
 | `rejected` | Rejected | `status=rejected` |
@@ -392,13 +392,14 @@ Role-based names. Tailwind defaults are removed (`--text-*: initial`), so only t
 | `--text-small` | 13 / 18 px | 400 | 0 | Secondary row text, helper text, citation meta |
 | `--text-body` | 14 / 20 px | 400 | 0 | Default UI text, buttons, inputs (pointer: fine), table cells |
 | `--text-prose` | 16 / 26 px | 400 | 0 | Customer email, draft and final reply, policy text, report prose; all inputs below 768 px (prevents iOS zoom) |
-| `--text-heading` | 16 / 24 px | 600 | 0 | Section headings (h2/h3), panel titles |
+| `--text-heading` | 16 / 24 px | 600 | 0 | Section headings (h2), panel titles, h3 outside panels |
 | `--text-title` | 18 / 26 px | 600 | -0.005em | Ticket subject (h1 on the ticket), dialog titles |
 | `--text-page` | 20 / 28 px | 600 | -0.01em | Page titles (h1) |
 | `--text-metric` | 24 / 32 px | 500 | -0.01em | KPI values |
 
 ### 7.3 Rules
 
+- **Sub-headings (h3) inside a section or panel** (for example "Line items", "Shipments", "Refunds" in the Order section) use `text-body` at weight 600 (14 / 20 px), never anything smaller than body text (D-36). No new size is added.
 - **Tabular figures** (`font-variant-numeric: tabular-nums`) on every number in tables, KPIs, money, confidence, times and counts.
 - Numbers in tables are right-aligned; text is left-aligned.
 - Line length: reading blocks (email, draft, policy text) max `--container-reading` (42rem, about 70 to 75 characters at 16 px).
@@ -761,7 +762,7 @@ Base layer rules to add with it: `body` uses `bg-canvas text-fg font-sans text-b
 
 ### 12.1 App shell
 
-- **>= 1024 px:** fixed left sidebar (`w-sidebar`, 224 px) on `canvas`, 1 px `line` on its right edge. Top: wordmark (links to /inbox). Then nav items (icon 20 + label, 36 px high, 8 px radius-md hover on `surface-hover-canvas`). Current item: `surface-selected` background, `fg-on-accent-subtle` text at weight 500, 2 px accent bar on the left, `aria-current="page"`. The Inbox item shows the count of tickets needing approval as plain tabular text on the right ("4"), with an accessible name like "Inbox, 4 need approval" (from `GET /tickets/summary`, `by_status.awaiting_approval`; see G-1). When `replies_failed + replies_stuck > 0`, a danger notice sits at the top of the queue: "2 replies could not be sent. Open a ticket to retry." (until a reply-status filter exists, G-4). Bottom: a divider, the display name (small, `fg-secondary`) and a "Sign out" ghost button with `SignOut` icon, spatially separated from the nav items.
+- **>= 1024 px:** fixed left sidebar (`w-sidebar`, 224 px) on `canvas`, 1 px `line` on its right edge. Top: wordmark (links to /inbox). Then nav items (icon 20 + label, 36 px high, 8 px radius-md hover on `surface-hover-canvas`). Current item: `surface-selected` background, `fg-on-accent-subtle` text at weight 500, 2 px accent bar on the left, `aria-current="page"`. The Inbox item shows the count of tickets needing approval as plain tabular text on the right ("4"), with an accessible name like "Inbox, 4 need approval" (from `GET /tickets/summary`, `by_status.awaiting_approval`; see G-1). When `replies_failed + replies_stuck > 0`, a one-line danger notice sits at the top of the queue (D-38): "{n} replies could not be sent. Their tickets are marked “Send failed” in the queue." with the link "Show all tickets" (`view=all`). Rows show the "Send failed" badge from `reply_status` (now on list rows). When a reply-status filter exists (G-4), the link goes to that filter instead. Bottom: a divider, the display name (small, `fg-secondary`) and a "Sign out" ghost button with `SignOut` icon, spatially separated from the nav items.
 - **< 1024 px:** sticky top bar (`h-topbar`, 56 px, `surface`, bottom border) with a menu button (`List`, label "Menu"), the wordmark, and on ticket pages a back link. The menu opens a left drawer (280 px, max 85 vw) containing the same nav and sign-out; it is a modal dialog (focus trapped, Esc closes, focus returns to the menu button).
 - **Demo banner** (only when the web server runs with `DEMO_MODE=true`, D-28): a 32 px strip above everything, `neutral-bg` background, `fg-secondary` small text: "Public demo. Data is fictional and resets every day at 03:00 UTC. No emails are sent." It is not dismissible (it explains why data changes) and it is a plain region, not a live region.
 - **Main** is `<main id="main">`; a "Skip to main content" link is the first focusable element. On queue routes a second skip link, "Skip to ticket", targets the detail pane.
@@ -874,7 +875,7 @@ Shown at the top of an awaiting-approval ticket, and in a collapsed "Why this ne
   - Security: "Security check: read the customer's email carefully. It may try to manipulate the AI or ask for sensitive data."
   - Money: "Money is involved. This reply cannot be sent without your decision."
   - Otherwise: "The AI could not send this reply on its own. Check it before it goes out."
-- **Reason groups**, in order Security, Money, Draft checks, Context. Each group: a group label with its icon in the tone color (`text-small` weight 600, e.g. "Money"), then a list of reasons: label (`text-body` weight 500) and explanation (`text-small`, `fg-secondary`). Labels and explanations come from the table in section 16.3. Groups with no reasons are omitted.
+- **Reason groups**, in order Security, Money, Draft checks, Context. Each group: a group label with its icon in the tone color (`text-small` weight 600, e.g. "Money"), then a list of reasons: label (`text-body` weight 500) and explanation (`text-small`, `fg-secondary`). Labels and explanations come from the table in section 16.3. Within a group, reasons follow the row order of that table (most serious first), not the API's order. Groups with no reasons are omitted.
 - **Money facts band** (money group present and an order exists): order total, financial status, and any previous refunds, e.g. "Order #1042 · Paid · Total €84.00 · Refunded so far €0.00", tabular figures, from `order_snapshot`. Shown as a money-tinted band: `money-bg` fill, `money-fg` text (7.24:1), `radius-md`, 8/12 padding; the same band appears in the money dialog (D-28).
 - The slip is not interactive except an optional "Jump to draft" link on mobile.
 - It must read sensibly to a screen reader in order: heading, lead, groups as lists.
@@ -966,7 +967,7 @@ Used for: stats per model, reports list (>= 768 px), report sections (delivery, 
 - **Required and optional:** forms state "All fields are required unless marked (optional)." and optional fields carry "(optional)" in the label (see D-12).
 - **Inputs:** 32 px high on fine pointers (40 px on sign-in, 44 px on coarse pointers), `surface`, 1 px `line-control`, `radius-md`, 8/12 padding, `text-body` (`text-prose` below 768 px). Hover border `fg-tertiary`. Focus: outline per 22.2 (the border does not change, so there is no layout shift). Placeholder text is never the only label and uses `fg-tertiary`.
 - **Textareas:** same styling, `text-prose` for reply editing and test messages, resize vertical, a live character count for fields with limits ("1,204 / 10,000"), announced only when within 10% of the limit.
-- **Validation:** on blur for format errors, on submit for everything. Error: `aria-invalid="true"`, border `danger-icon`, message below the field in `danger-fg` with a 16 px `WarningCircle`, linked via `aria-describedby`, stating cause and fix ("Enter an email address like name@example.com").
+- **Validation (D-37):** before the first submit, fields are not validated on blur, so no error line can appear and push the submit button away from the pointer. Every submit validates all fields and shows the error summary (more than one error) or focuses the single invalid field. After the first submit, invalid fields re-validate on blur and clear their error as soon as the input becomes valid. Error: `aria-invalid="true"`, border `danger-icon`, message below the field in `danger-fg` with a 16 px `WarningCircle`, linked via `aria-describedby`, stating cause and fix ("Enter an email address like name@example.com").
 - **Error summary** after a failed submit with more than one error: a danger notice at the top of the form, heading "There is a problem", a list of links to each invalid field, `tabindex="-1"`, and focus moves to it. With one error, focus moves to that field. Inline errors stay.
 - **Submit:** the submit button shows the loading state; the whole form is not disabled (users can still read it). Double submit is prevented.
 - **Autofill and paste:** never blocked. Use the right `type`, `autocomplete` and `inputmode`.
@@ -1066,7 +1067,20 @@ Group tone and icon: Security → `danger`, `ShieldWarning`; Money → `money`, 
 
 ### 16.5 Decision record (decided tickets)
 
-Replaces the slip at the top of a decided ticket: a `surface` block with a 1 px `line` border: status badge, who decided, absolute time, and the note if any ("Note: …", `text-body`, `fg-secondary`). When the final reply differs from the draft: the reply section shows "Final reply (edited)" and a "Show original AI draft" disclosure.
+Replaces the slip at the top of a decided ticket: a `surface` block with a 1 px `line` border: status badge, who decided, absolute time, and the note if any ("Note: …", `text-body`, `fg-secondary`).
+
+**Reply section heading by outcome (D-32).** The label follows `status` and `decision_action`, never a comparison of `final_reply` with `draft_reply`:
+
+| Ticket | h2 of the reply section | Helper line under it (`text-small`, `fg-secondary`) | Disclosure |
+|---|---|---|---|
+| Awaiting approval, processing finished | "AI draft" + "AI-generated" tag | none | none |
+| `approved`, `decision_action = approve` | "Final reply" | "Approved as drafted." | none |
+| `approved`, `decision_action = edit` | "Final reply (edited)" | "Edited by {decided_by} before sending." | "Show original AI draft" |
+| `auto_approved` (`decision_action = auto`) | "Final reply" | "Composed automatically from verified order or FAQ facts; the AI draft was not used." | "Show AI draft" (only if `draft_reply` exists) |
+| `rejected` | "Rejected draft" | "Not sent." | none |
+| `failed` with a draft | "AI draft (not sent)" | none | none |
+
+"(edited)" appears only when `decision_action = edit`. A rejected ticket never shows "Final reply".
 
 **Automatic vs human decisions come from `decision_action`, never from `decided_by`** (D-23). `decision_action = auto` → "Auto-approved by the policy gate" and no person's name. `approve`, `edit`, `reject` → "by {decided_by}", the operator's display name as text. The UI never compares `decided_by` with strings such as "policy gate", "auto" or "system" to decide how a decision is labelled or styled; a human decision is always shown as human.
 
@@ -1123,6 +1137,7 @@ No pie or donut charts, no gauges, no 3D, no gradients, no area fills, no dual a
 - Chart/Table segmented control in the panel header; the table view is the same data in a 15.1 table. The SVG has `role="img"` and `aria-labelledby` pointing at the title and summary.
 - Single series uses `viz-1`. Category charts use the `cat-*` colors only when categories appear in one chart together with a legend; the default horizontal bars are single-color with direct labels (the label carries the meaning, not the color).
 - Bars: `radius-xs` top corners (right corners for horizontal), 60 to 70% of the band width, baseline 1 px `viz-axis`. Gridlines 1 px `viz-grid`, 3 to 5 horizontal lines at "nice" values, starting at 0. Lines: 2 px, points 6 px with a 2 px `surface` ring.
+- Horizontal bars share one baseline: all rows of a chart sit on one grid (the list is the `grid-cols-hbar` grid and each row uses `subgrid`, or the value column has one width for every row), so every bar starts at the same x whatever the width of its number.
 - Axis text: `text-caption`, `fg-tertiary`, tabular. Units in the title or axis ("Cost (USD)"). Dates: "Tue 8" on the axis; full date in tooltips and tables. Time granularity always stated ("per day, UTC").
 - Tooltips on hover show the exact value and date; on touch, tap shows the same; for keyboard and screen readers the table view is the equivalent (not hover-only information).
 - Rates on axes: 0 to 100%; costs: currency with sensible decimals ($0.0021 for tiny values, $1.20 otherwise).
@@ -1139,7 +1154,8 @@ No pie or donut charts, no gauges, no 3D, no gradients, no area fills, no dual a
 - Route-level `loading.tsx` per segment renders a skeleton of that page's real layout (queue rows, detail sections, KPI strip, chart panels). Skeletons fade in after 200 ms (`animation-delay`) so near-instant loads do not flash.
 - Server Components fetch data; slow independent parts (stats charts vs the models table) stream behind their own `<Suspense>` boundaries.
 - Mutations (approve, edit, reject, retry, test email, sign-in) show the button loading state (14.4); the rest of the page stays readable.
-- **Processing tickets:** the ticket page polls `GET /tickets/{id}` every 2 s for 60 s, then every 10 s, while the status is `received` or `processing`. It shows the email immediately and, in place of analysis and draft, an info notice: "The agent is working on this ticket: classifying it, looking up the order and drafting a reply with cited policies. This usually takes a few seconds." When the status changes, the status region announces it ("Ticket processed: needs approval.") and the content appears without moving focus.
+- **Processing tickets:** the ticket page polls `GET /tickets/{id}` while the status is `received` or `processing`: every 2 s for the first 60 s after the page opened, then every 10 s, and every 30 s once the ticket is "taking longer" (below). It shows the email immediately and, in place of analysis and draft, an info notice: "The agent is working on this ticket: classifying it, looking up the order and drafting a reply with cited policies. This usually takes a few seconds." When the status changes, the status region announces it ("Ticket processed: needs approval.") and the content appears without moving focus.
+- **Taking longer than usual (D-34):** when the ticket is still `received` or `processing` 2 minutes after its `created_at` (the time it reached the API; not `received_at`, which the sender chooses), the info notice becomes an attention notice, title "Taking longer than usual", body "The agent has not finished after {elapsed, e.g. 36 min}. It may not be running. An operator can process waiting tickets with `process_pending`." It is announced once through the status region. For `n8n` and `test_form` tickets there is no Reprocess button here (the API reprocesses only failed tickets).
 - **Queue freshness:** refetch on window focus and every 30 s; new items go behind the "n new tickets · Show" button (15.2).
 
 ### 20.2 Empty
@@ -1214,7 +1230,7 @@ Errors state cause and recovery, and never blame the user.
 
 **Queue header** (sticky inside the queue): h1 "Inbox" (visually the queue title; `text-page` at < 1280, `text-heading` inside the split pane), view tabs, category select, search, the active-filter summary, and at >= 1280 the collapse button. A "Keyboard shortcuts" ghost button (`Keyboard`, "?" hint) in the header at >= 1280.
 
-**First-visit orientation** (shown until dismissed; stored in `localStorage`; always shown on a demo deployment until dismissed in that browser): a neutral notice at the top of the queue, heading "How Support Copilot works", three short numbered lines:
+**First-visit orientation** (shown until dismissed; stored in `localStorage`; always shown on a demo deployment until dismissed in that browser; below 768 px it starts collapsed to its heading as a disclosure button, "How Support Copilot works", with "Dismiss" beside it, so the first ticket stays above the fold, D-38): a neutral notice at the top of the queue, heading "How Support Copilot works", three short numbered lines:
 1. "A customer email arrives and becomes a ticket."
 2. "The AI classifies it, looks up the order and drafts a reply that cites store policies."
 3. "Anything involving money, complaints or doubt waits here for your approval."
@@ -1245,12 +1261,12 @@ Actions: "Send a test email" (link) and "Dismiss".
 3. **AI analysis** (h2 "AI analysis", with the tag "AI-generated"): a definition list: Category; Category confidence (section 17); "What the customer wants" (`intent`); "Decision summary" (`decision_summary`, `text-body`). Only `decision_summary` is shown; there is no reasoning trace anywhere in the UI.
 4. **Order** (h2 "Order {name}", `Package` icon not needed in the heading): from `order_snapshot`:
    - Summary row: placed date, financial status (Paid, Partially refunded, Refunded, …), fulfillment status ("Not shipped" for null), total with currency.
-   - Line items: "2 × Moss Glaze mug, Sage" and the price, tabular.
+   - Line items (D-33): left, "{quantity} × {title}, {variant}"; right, the **line total** (quantity × price), tabular. When the quantity is more than 1, a caption line under the total gives the unit price: "€24.00 each". Example: "4 × Stoneware Mug, Moss Glaze" · "€96.00" / "€24.00 each". The table header (visually hidden) reads "Item" and "Line total". A bare price is never shown next to a quantity.
    - Shipments: carrier, tracking number (mono, copy button), shipment status, estimated delivery (attention text "Overdue since 2 Dec" when `delivery_overdue` is a reason), delivered date. Tracking URL as an external link with `ArrowSquareOut` and "(opens in a new tab)".
    - Refunds already made (amount, date, note) and discount codes, when present.
    - Cancelled orders: attention notice "Cancelled on {date} ({reason})."
    - Money amounts always with currency, from the order's `currency`, formatted with `Intl.NumberFormat`.
-5. **Draft reply** (h2 "AI draft", tag "AI-generated"; after a decision: "Final reply"): a `surface` block with a 1 px `line` border and a header line "To {email} · Re: {subject}", body `text-prose` `pre-wrap`, a "Copy reply" icon button. In edit mode: a textarea pre-filled with the draft (`text-prose`, min 12 rows, auto-grows to 60% of the viewport, then scrolls), character count of 10,000, the optional "Note for the record" field, and the bar in 14.7. Below it, **Policies cited** (section 18) in one-column layout.
+5. **Draft reply** (h2 and helper line per the outcome table in 16.5): a `surface` block with a 1 px `line` border and a header line "To {email} · Re: {subject}", body `text-prose` `pre-wrap`, a "Copy reply" icon button. In edit mode: a textarea pre-filled with the draft (`text-prose`, min 12 rows, auto-grows to 60% of the viewport, then scrolls), character count of 10,000, the optional "Note for the record" field, and the bar in 14.7. Below it, **Policies cited** (section 18) in one-column layout.
 6. **Reply delivery** (h2 "Reply delivery"): state per 16.2 with time; failed and stuck states offer retry (15.6). After a retry: "Retried by {reply_retried_by}, {reply_retried_at}" (`text-small`, `fg-tertiary`).
 7. **Cost and usage** (collapsed; summary line visible: "3 LLM calls · $0.0042 · 2.1 s"): calls, prompt/completion/total tokens ("estimated" tag when `tokens_estimated`), cost (lower bound wording when `calls_without_cost > 0`), total latency, errors and timeouts, "Fallback model used" when true, models in mono, "Mock model" tag when `is_mock`.
 8. **Agent steps** (collapsed; "4 tool calls"): each tool call as tool name (mono), input (key: value, mono caption) and result (`text-small`). This shows what the agent looked up, not its reasoning.
@@ -1269,9 +1285,11 @@ Actions: "Send a test email" (link) and "Dismiss".
 
 **Header:** h1 "Stats", context "Last {n} days, UTC. Computed {time}." Window: segmented links 7 days, 14 days, 30 days, 90 days (`?days=`).
 
-**KPI strip 1, "Tickets and decisions":** Tickets (total); Needs approval now (`approvals.pending`); Auto-approved (`auto_approval_rate`, context "{auto_approved} of {decided + pending}"); Approval rate (`approval_rate`, context "replies sent of decided tickets"); Edit rate; Rejection rate; Time to decision (`turnaround_p50_s` formatted as "1 h 12 min", context "p95 {…}").
+**Live vs windowed figures (D-31).** A figure labelled "now" is always the live count from `GET /tickets/summary`, the same source as the Inbox badge, so the two never disagree. Every other figure on this page belongs to the selected window, and the strip says so in its heading ("Tickets and decisions · last 7 days"). No windowed figure uses the word "now".
 
-**KPI strip 2, "AI cost and reliability":** LLM cost (`llm.cost_usd`, lower-bound wording); Cost per ticket; Latency p50 (context p95); Error rate (context "timeouts {timeout_rate}"); Fallback rate. Under the strip, a caption: "{mock_calls} mock-mode calls are excluded from cost, latency and rates." when `mock_calls > 0`.
+**KPI strip 1, "Tickets and decisions · last {n} days":** Needs approval now (live: `summary.by_status.awaiting_approval`; context "{approvals.pending} of them received in the last {n} days"; if the summary call fails, the label becomes "Needs approval, received in the last {n} days" with `approvals.pending`, never a windowed value labelled "now"); Tickets (total); Auto-approved (`auto_approval_rate`, context "{auto_approved} of {decided + pending}"); Approval rate (`approval_rate`, context "replies sent of decided tickets"); Edit rate; Rejection rate; Time to decision (`turnaround_p50_s` formatted as "1 h 12 min", context "p95 {…}").
+
+**KPI strip 2, "AI cost and reliability · last {n} days":** LLM cost (`llm.cost_usd`, lower-bound wording); Cost per ticket; Latency p50 (context p95); Error rate (context "timeouts {timeout_rate}"); Fallback rate. Under the strip, a caption: "{mock_calls} mock-mode calls are excluded from cost, latency and rates." when `mock_calls > 0`.
 
 **Charts** (2 per row at >= 1280): Tickets per day; Approval rate per day; LLM cost per day; Tickets by category.
 
@@ -1296,7 +1314,7 @@ Actions: "Send a test email" (link) and "Dismiss".
 2. Tickets per day (bars) and by source (table).
 3. Top issues: categories (horizontal bars) and approval reasons (horizontal bars with labels from 16.3; context "{tickets_with_reasons} tickets raised at least one reason").
 4. Approvals (table of counts and rates).
-5. Delivery (table by reply status, sent and failed rates).
+5. Delivery (table by reply status, sent and failed rates). When `to_send = 0` the section shows only the sentence "No replies were emailed this week." instead of a table and null rates.
 6. AI cost and reliability (KPI row and the models table).
 7. Mock mode (one line: "{calls} mock-mode calls for {tickets_with_calls} tickets, about {estimated_tokens} tokens, excluded above.").
 8. Failures: count, rate, and the ticket ids as mono links to `/tickets/[id]`.
@@ -1350,7 +1368,8 @@ Target: WCAG 2.2 AA. Accessibility outranks visual preferences everywhere in thi
 ### 22.2 Focus
 
 - Every interactive element has a visible focus indicator: `outline: 2px solid var(--color-focus); outline-offset: 2px` on `:focus-visible`. An outline, not a box-shadow, so it survives Windows forced-colors mode. Inside scroll containers and rows the offset is `-2px` so it is not clipped.
-- Never remove the outline without this replacement.
+- Never remove the outline from an interactive element without this replacement.
+- **Programmatic focus targets (D-39):** non-interactive elements that receive focus only from script (`tabindex="-1"`: the page h1 after navigation, dialog titles, the ticket h1, the "Ticket not found" h1) show no focus ring, because they are not controls and a ring makes them look like text fields; screen readers still announce them and the next Tab continues from there. The form error summary is the exception: it keeps its danger notice border, which marks where focus went. Every element in the tab order keeps the ring.
 - Focus is never hidden by sticky UI: `scroll-padding-top` and `scroll-padding-bottom` match the top bar and the decision bar.
 - **Route changes:** after client navigation, focus moves to the new page's h1 (`tabindex="-1"`). Opening a ticket from the queue with the mouse keeps focus in the queue at >= 1280 px (so `j`/`k` keep working); opening it with Enter moves focus to the ticket h1. Next.js's route announcer stays enabled.
 - Dialogs: focus trapped, initial focus per 15.6, returned to the trigger on close.
@@ -1383,7 +1402,7 @@ Single-key shortcuts follow WCAG 2.1.4: they are **off while focus is in a text 
 | `r` | awaiting ticket | Reject (opens the dialog) |
 | `Ctrl/Cmd + Enter` | reply editor, dialogs, test form | Submit |
 
-Shortcuts appear in tooltips and, at >= 1280 px, as `Kbd` hints in the decision bar.
+Shortcuts appear in tooltips and as `Kbd` hints in the decision bar only when `(min-width: 1280px) and (pointer: fine)` both match (D-35). Below 1280 px, and on any coarse pointer whatever the width, no key caps are shown in the bar and tooltips do not mention keys; `aria-keyshortcuts` stays on the controls.
 
 ### 22.5 Pointer, zoom and preferences
 
@@ -1469,10 +1488,10 @@ What the dashboard needs that the committed API (as read on 2026-12-12) does not
 | ID | Need | Current API | Proposal | UI fallback |
 |---|---|---|---|---|
 | G-1 | Count of tickets per status (sidebar badge, page title, view tabs) and replies needing a person | Being added: `GET /tickets/summary` → `total`, `by_status` (zeros included), `replies_failed`, `replies_stuck` | Use it | Hide counts until it lands |
-| G-2 | Oldest-first order for the approval queue | List is newest first only | `order=asc|desc` on `GET /tickets` | Show "Waiting {time}" on every row |
+| G-2 | Oldest-first order for the approval queue | **Resolved:** `order=newest|oldest` on `GET /tickets` | Use `order=oldest` for Needs approval | "Waiting {time}" stays on rows |
 | G-3 | The auto-approve threshold (confidence meter tick, "below 85%" copy) | `AUTO_APPROVE_THRESHOLD` is server config only (default 0.85) | Expose in a small `GET /config` (also demo flag, report hour) or on the ticket | Hard-code 0.85 in one constant with a comment |
-| G-4 | `reply_status` (and `decision_action`) in list rows, to flag "Send failed" and "Approved with edits" in the queue | `TicketSummary` lacks both | Add both fields to `TicketSummary`; optionally a `reply_status` filter | Show them only on the ticket page |
-| G-5 | "Processing" view covering `received` and `processing` | One `status` value per request | Accept a repeated `status` parameter | Processing view shows `processing` only |
+| G-4 | `reply_status` (and `decision_action`) in list rows, and a way to list tickets whose reply failed | **Partly resolved:** both fields are on `TicketSummary`; there is still no `reply_status` filter | Add a `reply_status` filter (repeatable) to `GET /tickets` | Rows show "Send failed"; the failed-replies notice links to the All view (12.1, D-38) |
+| G-5 | "Processing" view covering `received` and `processing` | **Resolved:** `status` is repeatable | Processing view sends `status=received&status=processing` | none |
 | G-6 | Auth: operator sessions, display name, sign-out, sign-in rate limiting, demo-mode flag and demo password display | Being added on the API side: service token + `X-Copilot-Actor` (stored as `decided_by` and `reply_retried_by`). Sessions, password check and the demo flag live in the Next.js server. **Demo flag resolved:** `DEMO_MODE=true` in the web server's environment (banner and sign-in demo access). | The reset time in the banner copy (03:00 UTC) must match the demo's reset job; make it configurable if the job changes | Sign-in screen designed in 21.1 |
 | G-7 | Test form signing and caps | Its own signed route `POST /webhooks/test-form` with its own secret (separate from n8n's `WEBHOOK_SECRET`, which the web server never holds); 429 with `Retry-After` at the test form's caps | The web server signs in a Server Action; the test form's secret stays server-side | 429 state in 20.3 |
 | G-8 | Which sentence of the draft relies on which policy chunk | Only a list of cited chunk ids | Optional later: sentence-level citation spans | Citations listed under the draft (section 18) |
@@ -1526,7 +1545,17 @@ Every resolved conflict between skill output, other skills, agents and repositor
 | D-29 | **Rejected.** In edit + money mode, appending the money dialog's note to the editor's note | Two separate "note" fields for one decision, silently joined | One decision, one note: two fields invite duplicate or contradictory text, and the joined text can exceed the API's 2,000-character note limit after each field passed its own check. **Frontend change:** when the money dialog confirms an edited reply, hide its note field and show the editor's note read-only ("Your note: …", nothing when empty); send only the editor's note. Approving the draft as is keeps the dialog's note field. Spec in 15.6. | ui-ux-architect (frontend engineer's departure via orchestrator) |
 | D-30 | **Accepted with a fix.** Ticket not found renders in place with HTTP 200 | v1 assumed a real 404 from `not-found.tsx` | A Next 16 streaming limitation; the status code does not matter to a signed-in operator, the content and copy are the same. **Frontend change:** `generateMetadata` must return the title "Ticket not found" when the API answers 404 (it currently returns "Ticket" for every failed load, which is right only for other errors), and focus must land on the not-found h1 after navigation (22.2). Revisit when Next.js fixes it. | frontend engineer via orchestrator; accepted by ui-ux-architect |
 
-Agent conflicts raised so far: D-18 (Frontend Design), D-21 to D-23 (API review corrections), D-24 to D-30 (frontend build departures).
+| D-31 | Anything labelled "now" on Stats is the live count from `GET /tickets/summary`; every windowed figure carries its window in the strip heading | Review m6: Stats showed "Needs approval now" = 282 (windowed `approvals.pending`, as v1's 21.4 specified) while the Inbox badge showed 354 (live) | v1's spec was wrong: "now" promised a live number. 21.4 now uses the summary count, puts the windowed figure in the context line, and falls back to an explicitly windowed label if the summary fails. **Frontend change:** fetch the summary on Stats; update KPI labels and strip headings. | design reviewer via orchestrator; decided by ui-ux-architect |
+| D-32 | Reply section heading follows `status` and `decision_action`: "Rejected draft" for rejected tickets; "(edited)" only for `decision_action = edit`; auto-approved replies say they were composed from verified facts | Review m4: rejected drafts were headed "Final reply" and auto-approved replies showed "(edited)", because v1's 16.5 keyed "(edited)" off final ≠ draft | Spec tightened with an outcome table in 16.5 (headings, helper lines, disclosures). **Frontend change:** implement the table. | design reviewer via orchestrator; decided by ui-ux-architect |
+| D-33 | Line items show the line total, with "€24.00 each" under it when quantity > 1 | Review m5: "4 × Stoneware Mug €24.00" was ambiguous in a money decision; v1 said only "and the price" | Money must be unambiguous (24). Spec in 21.3 item 4. **Frontend change.** | design reviewer via orchestrator; decided by ui-ux-architect |
+| D-34 | "Taking longer than usual" attention notice after 2 minutes from `created_at`; polling slows to 30 s | Review m10: a ticket stuck in `received` for 36 minutes still said "usually takes a few seconds"; v1 had no stuck state | Spec in 20.1 with exact copy. **Frontend change.** | design reviewer via orchestrator; decided by ui-ux-architect |
+| D-35 | `Kbd` hints and key mentions in tooltips only at `(min-width: 1280px) and (pointer: fine)` | Review m14: key caps showed on a 375 px touch phone; v1 said ">= 1280 px" but did not mention coarse pointers | Spec in 22.4. **Frontend change.** | design reviewer via orchestrator; decided by ui-ux-architect |
+| D-36 | h3 inside sections and panels uses `text-body` weight 600 (14 px); h2 and h3 outside panels use `text-heading` | Review m13: "Shipments" was 13 px, smaller than body; v1 gave h2 and h3 the same 16 px role, which is too heavy for sub-headings in the dense evidence rail | No new size; sub-headings are never below body size. Spec in 7.2/7.3. **Frontend change.** | design reviewer via orchestrator; decided by ui-ux-architect |
+| D-37 | No blur validation before the first submit; every submit validates everything | Review m3: the blur error pushed the submit button so the click was lost, and only one error showed; v1 (following the skill's `inline-validation` rule) validated format on blur from the start | Departure from the skill's blur-first rule: an error appearing under a moving pointer is worse than a slightly later message. Spec in 15.3. **Frontend change.** | design reviewer via orchestrator; decided by ui-ux-architect |
+| D-38 | Failed-replies notice is one line linking to the All view; the orientation notice starts collapsed below 768 px | Review m11 and m15: no path to the failed tickets; notices pushed the queue below the fold at 375 px | Rows now carry `reply_status` (G-4 partly resolved), so the link plus the "Send failed" badge finds them. Spec in 12.1 and 21.2. **Frontend change.** | design reviewer via orchestrator; decided by ui-ux-architect |
+| D-39 | No focus ring on script-only focus targets (`tabindex="-1"` headings and dialog titles); every tab-order element keeps it | Review o6: a petrol ring around a dialog title reads like a text field; v1 required the ring on everything focused | WCAG 2.4.7 concerns keyboard-operable components; these headings are not operable and are still announced. The error summary keeps its border as the marker. Spec in 22.2. **Frontend change.** | design reviewer via orchestrator; decided by ui-ux-architect |
+
+Agent conflicts raised so far: D-18 (Frontend Design), D-21 to D-23 (API review corrections), D-24 to D-30 (frontend build departures), D-31 to D-39 (design review, 6f3c397).
 
 ---
 
@@ -1537,3 +1566,4 @@ Agent conflicts raised so far: D-18 (Frontend Design), D-21 to D-23 (API review 
 | 2026-12-12 | v1 created with UI/UX Pro Max before any screen was built. | ui-ux-architect |
 | 2026-12-12 | API review corrections on top of a994705: sign-in name 1 to 80 characters with reserved-name errors (D-21); test form's own route and secret (D-22); automatic decisions from `decision_action` only (D-23). | ui-ux-architect |
 | 2026-12-12 | Frontend build departures decided (built at 384671f): accepted D-24 to D-28 and D-30 (with a title fix), rejected D-29 (one note per decision). G-6 demo flag and G-10 resolved; G-14 (report state) and G-15 (source filter) added. | ui-ux-architect |
+| 2026-12-12 | Spec changes from the design review (6f3c397): D-31 to D-39 (live "now" counts, reply headings by outcome, line totals, stuck-processing notice, key hints on fine pointers only, h3 size, validation timing, notices, focus on script targets); clarified reason order within groups, horizontal bar baseline, empty delivery copy. G-2 and G-5 resolved, G-4 partly. | ui-ux-architect |
