@@ -2,6 +2,14 @@ import { describe, expect, it } from "vitest";
 import { decisionErrorCopy, reprocessErrorCopy } from "@/lib/action-result";
 
 describe("error copy for ticket actions", () => {
+  it("a decision on a missing ticket says it was not saved, with no reset claim (D-48)", () => {
+    const copy = decisionErrorCopy({ ok: false, kind: "not_found" });
+    expect(copy).toBe(
+      "This ticket could not be found, so your decision was not saved. Nothing was sent.",
+    );
+    expect(copy).not.toMatch(/reset/i);
+  });
+
   it("a failed decision always says nothing was sent", () => {
     for (const kind of [
       "unavailable",

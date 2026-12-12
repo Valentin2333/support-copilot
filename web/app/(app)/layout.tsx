@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Sidebar, SkipLink, TopBar } from "@/components/shell/app-chrome";
+import { DemoBanner } from "@/components/shell/demo-banner";
 import { ShortcutsProvider } from "@/components/shell/shortcuts";
 import { StatusRegionProvider } from "@/components/shell/status-region";
 import { ToastProvider } from "@/components/shell/toasts";
@@ -21,20 +22,13 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <div
             style={
               demo
-                ? ({ "--banner-height": "calc(var(--spacing) * 8)" } as CSSProperties)
+                ? // 32 px until the banner measures itself (it grows when its text wraps).
+                  ({ "--banner-height": "calc(var(--spacing) * 8)" } as CSSProperties)
                 : undefined
             }
           >
             <SkipLink href="#main">Skip to main content</SkipLink>
-            {demo ? (
-              <section
-                aria-label="Demo"
-                className="sticky top-0 z-(--z-topbar) flex h-8 items-center justify-center border-line border-b bg-neutral-bg px-4 text-center text-small text-fg-secondary"
-              >
-                Public demo. Data is fictional and resets every day at 03:00 UTC. No emails are
-                sent.
-              </section>
-            ) : null}
+            {demo ? <DemoBanner /> : null}
             <div className="lg:flex">
               <Sidebar name={session.name} needsApproval={needsApproval} />
               <TopBar name={session.name} needsApproval={needsApproval} />

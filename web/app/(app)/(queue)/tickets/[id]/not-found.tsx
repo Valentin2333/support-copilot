@@ -3,7 +3,7 @@ import { PageTitle } from "@/components/shell/page-title";
 import { ButtonLink } from "@/components/ui/button";
 
 /**
- * DESIGN 20.3 and D-30. Also rendered in place by the ticket page when the API answers 404,
+ * DESIGN 20.3, D-30 and D-48. Also rendered in place by the ticket page when the API answers 404,
  * so it carries the page's h1: after client navigation focus lands on it (DESIGN 22.2).
  */
 export default function TicketNotFound() {
@@ -14,7 +14,7 @@ export default function TicketNotFound() {
     >
       <PageTitle className="text-title">Ticket not found</PageTitle>
       <p className="text-body text-fg-secondary">
-        There is no ticket with this id. It may have been removed by the daily demo reset.
+        There is no ticket with this id. Check the link, or go back to the inbox.
       </p>
       <ButtonLink href="/inbox" icon={<ArrowLeft size={16} aria-hidden="true" />}>
         Back to inbox

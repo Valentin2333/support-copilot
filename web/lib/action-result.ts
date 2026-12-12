@@ -51,7 +51,7 @@ export function decisionErrorCopy(failure: ActionFailure): string {
     case "not_configured":
       return "The dashboard is not allowed to call the API. Check DASHBOARD_API_TOKEN on both services.";
     case "not_found":
-      return "This ticket no longer exists. It may have been removed by the daily demo reset.";
+      return "This ticket could not be found, so your decision was not saved. Nothing was sent.";
     default:
       return "The decision could not be saved. Check the reply and try again. Nothing was sent.";
   }
