@@ -75,12 +75,20 @@ def not_configured_message(key: SigningKey) -> str:
 
 
 class RejectionLog:
-    """Logs rejected signatures at most once per interval, with a count of the rest, so
+    """Logs rejected requests at most once per interval, with a count of the rest, so
     a flood of bad requests cannot flood the log. Only the route template is logged
-    (a constant from our code), never anything the caller sent."""
+    (a constant from our code), never anything the caller sent. `reason` is a constant
+    too: 'invalid signature' here, 'invalid dashboard token' in app/auth/dashboard.py."""
 
-    def __init__(self, interval_seconds: float = 60.0) -> None:
+    def __init__(
+        self,
+        interval_seconds: float = 60.0,
+        reason: str = INVALID_SIGNATURE,
+        log: logging.Logger = logger,
+    ) -> None:
         self.interval_seconds = interval_seconds
+        self.reason = reason
+        self.log = log
         self._last_logged: float | None = None
         self._not_logged = 0
 
@@ -89,9 +97,10 @@ class RejectionLog:
         if self._last_logged is not None and now - self._last_logged < self.interval_seconds:
             self._not_logged += 1
             return
-        logger.warning(
-            "Rejected a request to %s: invalid signature (%d more rejected since the last warning)",
+        self.log.warning(
+            "Rejected a request to %s: %s (%d more rejected since the last warning)",
             route,
+            self.reason,
             self._not_logged,
         )
         self._last_logged = now

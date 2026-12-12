@@ -70,10 +70,10 @@ async def record_result(
     return delivery(updated)
 
 
-async def retry_reply(pool: AsyncConnectionPool, ticket_id: UUID) -> None:
-    """Put a failed reply, or one stuck in 'sending', back in the queue."""
+async def retry_reply(pool: AsyncConnectionPool, ticket_id: UUID, *, retried_by: str) -> None:
+    """Put a failed reply, or one stuck in 'sending', back in the queue, recording who did."""
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn, conn.transaction():
-        if await repository.requeue(conn, ticket_id, STUCK_AFTER_MINUTES):
+        if await repository.requeue(conn, ticket_id, STUCK_AFTER_MINUTES, retried_by):
             return
         status = await repository.reply_status(conn, ticket_id)
     if status is None:

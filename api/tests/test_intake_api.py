@@ -23,6 +23,7 @@ from app.main import create_app
 from app.outbox.models import ResultReport
 from app.outbox.service import reply_subject, short_error
 from app.tickets import process_pending, service
+from tests.dashboard import ACTOR_HEADERS, TEST_DASHBOARD_SECRET, dashboard_client
 from tests.signed import TEST_OUTBOX_SECRET, TEST_WEBHOOK_SECRET, signed_post
 
 UNREACHABLE_DATABASE_URL = "postgresql://nobody:nothing@127.0.0.1:1/nowhere"
@@ -46,11 +47,12 @@ def client() -> TestClient:
             llm_mock=True,
             webhook_secret=TEST_WEBHOOK_SECRET,
             outbox_secret=TEST_OUTBOX_SECRET,
+            dashboard_api_token=TEST_DASHBOARD_SECRET,
         )
     )
     app.state.pool = None  # lifespan not started: any database access would fail loudly
     app.state.intake = None
-    return TestClient(app)
+    return dashboard_client(app)
 
 
 # --- POST /webhooks/email payload ---------------------------------------------------
@@ -428,7 +430,9 @@ def test_data_the_database_refuses_is_a_422_not_a_retryable_503(client: TestClie
 def test_retry_during_a_database_outage_is_a_503(client: TestClient) -> None:
     client.app.state.pool = UnavailablePool()  # type: ignore[attr-defined]
 
-    assert client.post(f"/tickets/{uuid4()}/reply/retry").status_code == 503
+    response = client.post(f"/tickets/{uuid4()}/reply/retry", headers=ACTOR_HEADERS)
+
+    assert response.status_code == 503
 
 
 # --- The process_pending command ----------------------------------------------------

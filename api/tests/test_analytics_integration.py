@@ -16,7 +16,6 @@ from uuid import UUID, uuid4
 import psycopg
 import pytest
 import pytest_asyncio
-from fastapi.testclient import TestClient
 from psycopg_pool import AsyncConnectionPool
 
 from app.analytics import scheduler, weekly_report
@@ -31,6 +30,7 @@ from app.config import Settings
 from app.db import create_pool
 from app.main import create_app
 from tests.conftest import scratch_database
+from tests.dashboard import TEST_DASHBOARD_SECRET, dashboard_client
 
 pytestmark = pytest.mark.integration
 
@@ -44,7 +44,13 @@ GRACE_DAYS = 7
 @pytest.fixture(scope="module")
 def settings(database_url: str) -> Iterator[Settings]:
     with scratch_database(database_url) as url:
-        yield Settings(database_url=url, llm_mock=True, app_env="test", reports_enabled=False)
+        yield Settings(
+            database_url=url,
+            llm_mock=True,
+            app_env="test",
+            reports_enabled=False,
+            dashboard_api_token=TEST_DASHBOARD_SECRET,
+        )
 
 
 @pytest_asyncio.fixture
@@ -307,7 +313,7 @@ async def test_the_endpoints_list_and_serve_reports(
     await generate(pool, datetime(2026, 12, 7, 2, tzinfo=UTC))
 
     def calls() -> list[Any]:
-        with TestClient(create_app(settings)) as client:
+        with dashboard_client(create_app(settings)) as client:
             return [
                 client.get("/reports/weekly"),
                 client.get("/reports/weekly/2026-11-30"),
@@ -351,7 +357,7 @@ async def test_a_report_of_an_older_version_is_served_as_outdated_not_as_an_erro
         )
 
     def calls() -> list[Any]:
-        with TestClient(create_app(settings)) as client:
+        with dashboard_client(create_app(settings)) as client:
             return [client.get("/reports/weekly"), client.get("/reports/weekly/2026-11-30")]
 
     listed, detail = await asyncio.to_thread(calls)

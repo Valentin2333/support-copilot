@@ -1,8 +1,9 @@
 """Ticket use cases: create, process with the agent, decide, read.
 
 These are the functions other parts of the system call: the signed webhook
-(app/intake) calls `create_ticket`, then `process_ticket` in the background; the
-dashboard reads tickets and posts decisions through `decide_ticket`.
+(app/intake) calls `create_ticket` (or, for the dashboard's test form,
+`create_capped_ticket`, which enforces its spend caps), then `process_ticket` in the
+background; the dashboard reads tickets and posts decisions through `decide_ticket`.
 
 Approving a reply (automatically or by a person) also queues it for sending: the same
 UPDATE sets `reply_status = 'pending'` (see `reply_status_for`), and the outbox
@@ -11,8 +12,10 @@ UPDATE sets `reply_status = 'pending'` (see `reply_status_for`), and the outbox
 
 import asyncio
 import logging
-from datetime import UTC, datetime
-from typing import Any
+import math
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any, get_args
 from uuid import UUID
 
 from psycopg import AsyncConnection
@@ -24,20 +27,24 @@ from app.llm.call_log import ticket_scope
 from app.tickets import repository
 from app.tickets.models import (
     CreateTicketResult,
+    FormUsage,
     NewTicket,
     ReplyStatus,
     Ticket,
+    TicketCounts,
     TicketFilters,
+    TicketOrder,
     TicketPage,
     TicketSource,
+    TicketStatus,
 )
 
 logger = logging.getLogger(__name__)
 
 POOL_TIMEOUT_SECONDS = 5.0
-# Who decided when no person was involved. Real staff identities arrive with auth.
+# `decided_by` when no person was involved. A person's decision stores the operator's
+# display name, sent by the dashboard (app/auth/dashboard.py), which may never be this.
 AUTO_DECIDER = "policy_gate"
-DEFAULT_STAFF_DECIDER = "staff"
 # Tickets that arrive through the signed webhook. Only these are processed in the
 # background, recovered on startup and handled by `process_pending`; demo and eval
 # tickets are processed by whoever created them.
@@ -46,6 +53,9 @@ WEBHOOK_SOURCES: frozenset[TicketSource] = frozenset({"n8n", "test_form"})
 # shown in the dashboard only; demo and eval tickets have made-up addresses. A database
 # constraint agrees (migration 0005).
 SENDABLE_SOURCES: frozenset[TicketSource] = frozenset({"n8n"})
+# The spend-cap windows of the test form (`create_capped_ticket`).
+ONE_HOUR = timedelta(hours=1)
+ONE_DAY = timedelta(days=1)
 
 
 class TicketNotFound(LookupError):
@@ -64,6 +74,26 @@ class TicketStateError(RuntimeError):
     """The ticket row and its agent run disagree in a way that cannot be repaired here."""
 
 
+class ReprocessNotAllowed(RuntimeError):
+    """Only a failed ticket that came in through the webhook can be run again."""
+
+
+class FormSpendCapReached(RuntimeError):
+    """The test form reached its hourly or daily cap; nothing was created."""
+
+    def __init__(self, retry_after_s: int) -> None:
+        super().__init__(f"the test form's limit is reached; retry in {retry_after_s} s")
+        self.retry_after_s = retry_after_s
+
+
+@dataclass(frozen=True)
+class FormSpendCaps:
+    """TEST_FORM_MAX_PER_HOUR and TEST_FORM_MAX_PER_DAY (see app/config.py)."""
+
+    per_hour: int
+    per_day: int
+
+
 async def create_ticket(pool: AsyncConnectionPool, new: NewTicket) -> CreateTicketResult:
     """Store a ticket once per message_id. A repeat returns the existing ticket."""
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
@@ -74,6 +104,53 @@ async def create_ticket(pool: AsyncConnectionPool, new: NewTicket) -> CreateTick
     if existing is None:  # deleted between the two statements; practically impossible
         raise RuntimeError("a ticket with this message_id vanished between two statements")
     return CreateTicketResult(ticket=existing, created=False)
+
+
+async def create_capped_ticket(
+    pool: AsyncConnectionPool, new: NewTicket, caps: FormSpendCaps
+) -> CreateTicketResult:
+    """`create_ticket` for the dashboard's test form, within its spend caps.
+
+    A repeated message_id returns the existing ticket, as always, even at a cap: it
+    creates nothing and starts no new agent run. Otherwise, at a cap, FormSpendCapReached
+    is raised before anything is written. Submissions are serialised by an advisory lock
+    held until the insert commits, so concurrent requests cannot overshoot a cap.
+    """
+    async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn, conn.transaction():
+        await repository.lock_capped_intake(conn)
+        existing = await repository.get_ticket_by_message_id(conn, new.message_id)
+        if existing is not None:
+            return CreateTicketResult(ticket=existing, created=False)
+        usage = await repository.form_usage(conn, new.source)
+        check_spend_caps(usage, caps)
+        inserted = await repository.insert_ticket(conn, new)
+        if inserted is not None:
+            return CreateTicketResult(ticket=inserted, created=True)
+        # Inserted meanwhile by an uncapped caller (n8n) with the same message_id.
+        existing = await repository.get_ticket_by_message_id(conn, new.message_id)
+    if existing is None:
+        raise RuntimeError("a ticket with this message_id vanished between two statements")
+    return CreateTicketResult(ticket=existing, created=False)
+
+
+def check_spend_caps(usage: FormUsage, caps: FormSpendCaps) -> None:
+    """Raise FormSpendCapReached if one more ticket would go over a cap. Retry-After is
+    when the oldest counted ticket leaves the window: the soonest a slot can free up."""
+    waits: list[int] = []
+    if usage.last_hour >= caps.per_hour:
+        waits.append(seconds_until_free(usage.oldest_last_hour, ONE_HOUR, usage.now))
+    if usage.last_day >= caps.per_day:
+        waits.append(seconds_until_free(usage.oldest_last_day, ONE_DAY, usage.now))
+    if waits:
+        raise FormSpendCapReached(max(waits))
+
+
+def seconds_until_free(oldest: datetime | None, window: timedelta, now: datetime) -> int:
+    """Whole seconds (at least 1) until `oldest` is older than `window`. With no ticket
+    in the window (a cap of 0), the whole window."""
+    if oldest is None:
+        return int(window.total_seconds())
+    return max(1, math.ceil((oldest + window - now).total_seconds()))
 
 
 async def process_ticket(pool: AsyncConnectionPool, agent: TicketAgent, ticket_id: UUID) -> Ticket:
@@ -138,9 +215,11 @@ async def decide_ticket(
     agent: TicketAgent,
     ticket_id: UUID,
     decision: HumanDecision,
-    decided_by: str = DEFAULT_STAFF_DECIDER,
+    *,
+    decided_by: str,
 ) -> Ticket:
-    """Apply a staff decision to a ticket that waits for approval.
+    """Apply a person's decision to a ticket that waits for approval. `decided_by` is
+    who made it (the dashboard sends the signed-in operator's name).
 
     The ticket row stays locked from the status check until the result is saved, so
     two decisions sent at the same time cannot both apply: the second one sees the new
@@ -170,6 +249,28 @@ async def decide_ticket(
     # Only reached after a repair, once the repaired row is committed.
     raise TicketNotAwaitingApproval(
         outcome.status, f"ticket was already decided ({outcome.status})"
+    )
+
+
+async def mark_for_reprocessing(
+    pool: AsyncConnectionPool, ticket_id: UUID, *, requested_by: str
+) -> Ticket:
+    """Check that a ticket may be run again (failed, from the webhook) and record who
+    asked. The caller then schedules it, like startup recovery does; `process_ticket`
+    claims it atomically, so asking twice never runs it twice."""
+    async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
+        marked = await repository.mark_for_reprocessing(
+            conn, ticket_id, sorted(WEBHOOK_SOURCES), requested_by
+        )
+        if marked is not None:
+            return marked
+        ticket = await _require_ticket(conn, ticket_id)
+    if ticket.status != "failed":
+        raise ReprocessNotAllowed(
+            f"only a failed ticket can be reprocessed (ticket is {ticket.status})"
+        )
+    raise ReprocessNotAllowed(
+        f"only tickets from the webhook can be reprocessed (source is {ticket.source})"
     )
 
 
@@ -227,13 +328,34 @@ async def get_ticket(pool: AsyncConnectionPool, ticket_id: UUID, embedding_model
     return ticket.model_copy(update={"citations": citations})
 
 
-async def list_tickets(
-    pool: AsyncConnectionPool, filters: TicketFilters, limit: int, cursor: str | None
-) -> TicketPage:
-    """Raises InvalidCursor before touching the database if `cursor` is malformed."""
-    after = repository.decode_cursor(cursor) if cursor else None
+async def ticket_counts(pool: AsyncConnectionPool, stuck_after_minutes: int) -> TicketCounts:
+    """Tickets per status right now (every status listed, zeros included) and the replies
+    that need a person: failed, or stuck in 'sending' for `stuck_after_minutes`."""
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
-        items, next_cursor = await repository.list_tickets(conn, filters, limit, after)
+        rows = await repository.count_by_status(conn, stuck_after_minutes)
+    by_status: dict[TicketStatus, int] = dict.fromkeys(get_args(TicketStatus), 0)
+    for row in rows:
+        by_status[row.status] = row.tickets
+    return TicketCounts(
+        total=sum(by_status.values()),
+        by_status=by_status,
+        replies_failed=sum(row.replies_failed for row in rows),
+        replies_stuck=sum(row.replies_stuck for row in rows),
+    )
+
+
+async def list_tickets(
+    pool: AsyncConnectionPool,
+    filters: TicketFilters,
+    limit: int,
+    cursor: str | None,
+    order: TicketOrder = "newest",
+) -> TicketPage:
+    """Raises InvalidCursor before touching the database if `cursor` is malformed or was
+    made for the other sort order."""
+    after = repository.decode_cursor(cursor, order) if cursor else None
+    async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
+        items, next_cursor = await repository.list_tickets(conn, filters, limit, after, order)
     return TicketPage(items=items, next_cursor=next_cursor)
 
 

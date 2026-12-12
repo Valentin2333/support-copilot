@@ -8,13 +8,19 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 from psycopg_pool import PoolTimeout
 from pydantic import BaseModel
 
+from app.auth.dashboard import DASHBOARD_ACCESS, DASHBOARD_RESPONSES
 from app.config import Settings
 from app.llm.embeddings import EmbeddingError, active_embedding_model
 from app.rag.search import DEFAULT_K, MAX_K, MAX_QUERY_CHARS, PolicyHit, search_policies
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/policies", tags=["policies"])
+router = APIRouter(
+    prefix="/policies",
+    tags=["policies"],
+    dependencies=[DASHBOARD_ACCESS],
+    responses=DASHBOARD_RESPONSES,
+)
 
 
 class PolicySearchResponse(BaseModel):

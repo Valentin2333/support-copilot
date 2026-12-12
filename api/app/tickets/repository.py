@@ -17,10 +17,13 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from app.tickets.models import (
+    FormUsage,
     LLMUsage,
     NewTicket,
+    StatusCount,
     Ticket,
     TicketFilters,
+    TicketOrder,
     TicketSource,
     TicketStatus,
     TicketSummary,
@@ -40,6 +43,8 @@ SUMMARY_COLUMNS = (
     "order_number",
     "approval_required",
     "approval_reasons",
+    "decision_action",
+    "reply_status",
     "created_at",
     "updated_at",
 )
@@ -53,15 +58,17 @@ DETAIL_COLUMNS = (
     "decision_summary",
     "draft_reply",
     "final_reply",
-    "decision_action",
     "decided_by",
     "decided_at",
     "decision_note",
     "error",
-    "reply_status",
+    "reprocessed_by",
+    "reprocessed_at",
     "reply_claimed_at",
     "reply_sent_at",
     "reply_error",
+    "reply_retried_by",
+    "reply_retried_at",
 )
 # The ticket's known LLM cost so far (null without priced calls), from the call log.
 _LLM_COST_SQL = sql.SQL(
@@ -115,6 +122,34 @@ UPDATABLE_COLUMNS = frozenset(
 _JSONB_COLUMNS = frozenset({"order_snapshot", "citations", "tool_calls", "approval_reasons"})
 
 
+# Serialises capped intake (the test form) so its spend caps cannot be overshot by
+# concurrent requests. Any constant works; see app/migrate.py for the others.
+CAPPED_INTAKE_LOCK_ID = 7_301_007
+
+# Counted by created_at (set by the database when the ticket reached the API), never by
+# received_at, which the caller chooses. Served by tickets_test_form_created_idx.
+FORM_USAGE_SQL = """
+SELECT count(*) FILTER (WHERE created_at > now() - interval '1 hour') AS last_hour,
+       min(created_at) FILTER (WHERE created_at > now() - interval '1 hour') AS oldest_last_hour,
+       count(*) AS last_day,
+       min(created_at) AS oldest_last_day,
+       now() AS now
+FROM tickets
+WHERE source = %(source)s AND created_at > now() - interval '24 hours'
+"""
+
+COUNT_BY_STATUS_SQL = """
+SELECT status,
+       count(*) AS tickets,
+       count(*) FILTER (WHERE reply_status = 'failed') AS replies_failed,
+       count(*) FILTER (WHERE reply_status = 'sending'
+                          AND reply_claimed_at <= now() - make_interval(mins => %(stuck)s))
+           AS replies_stuck
+FROM tickets
+GROUP BY status
+"""
+
+
 class InvalidCursor(ValueError):
     """The pagination cursor was not produced by this API."""
 
@@ -151,16 +186,16 @@ async def list_tickets(
     filters: TicketFilters,
     limit: int,
     after: tuple[datetime, UUID] | None,
+    order: TicketOrder = "newest",
 ) -> tuple[list[TicketSummary], str | None]:
-    """Newest first (by received_at, then id), starting after the `after` position.
-
-    Returns the page and the cursor for the next one (None on the last page).
+    """Newest (or oldest) first, by received_at then id, starting after the `after`
+    position. Returns the page and the cursor for the next one (None on the last page).
     """
     conditions: list[sql.Composable] = [sql.SQL("TRUE")]
     params: dict[str, Any] = {"limit": limit + 1}
-    if filters.status is not None:
-        conditions.append(sql.SQL("status = %(status)s"))
-        params["status"] = filters.status
+    if filters.statuses:
+        conditions.append(sql.SQL("status = ANY(%(statuses)s)"))
+        params["statuses"] = list(filters.statuses)
     if filters.category is not None:
         conditions.append(sql.SQL("category = %(category)s"))
         params["category"] = filters.category
@@ -170,21 +205,26 @@ async def list_tickets(
     if filters.text:
         conditions.append(sql.SQL("(subject ILIKE %(text)s OR customer_email ILIKE %(text)s)"))
         params["text"] = f"%{escape_like(filters.text)}%"
+    newest_first = order == "newest"
     if after is not None:
-        conditions.append(sql.SQL("(received_at, id) < (%(after_at)s, %(after_id)s)"))
+        beyond = "<" if newest_first else ">"
+        conditions.append(
+            sql.SQL("(received_at, id) {} (%(after_at)s, %(after_id)s)").format(sql.SQL(beyond))
+        )
         params["after_at"], params["after_id"] = after
 
+    direction = sql.SQL("DESC" if newest_first else "ASC")
     query = sql.SQL(
         "SELECT {columns} FROM tickets WHERE {where} "
-        "ORDER BY received_at DESC, id DESC LIMIT %(limit)s"
-    ).format(columns=_SUMMARY_SQL, where=sql.SQL(" AND ").join(conditions))
+        "ORDER BY received_at {direction}, id {direction} LIMIT %(limit)s"
+    ).format(columns=_SUMMARY_SQL, where=sql.SQL(" AND ").join(conditions), direction=direction)
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute(query, params)
         rows = await cur.fetchall()
 
     items = [TicketSummary.model_validate(row) for row in rows[:limit]]
     has_more = len(rows) > limit
-    next_cursor = encode_cursor(items[-1].received_at, items[-1].id) if has_more else None
+    next_cursor = encode_cursor(items[-1].received_at, items[-1].id, order) if has_more else None
     return items, next_cursor
 
 
@@ -242,6 +282,23 @@ async def update_ticket(conn: AsyncConnection, ticket_id: UUID, values: dict[str
     await conn.execute(query, {**params, "id": ticket_id})
 
 
+async def mark_for_reprocessing(
+    conn: AsyncConnection, ticket_id: UUID, sources: Sequence[str], requested_by: str
+) -> Ticket | None:
+    """Record who asked to run a failed ticket again. None unless the ticket is 'failed'
+    and from one of `sources`; the check and the update are one statement."""
+    query = sql.SQL(
+        """
+        UPDATE tickets
+        SET reprocessed_by = %(by)s, reprocessed_at = now(), updated_at = now()
+        WHERE id = %(id)s AND status = 'failed' AND source = ANY(%(sources)s)
+        RETURNING {columns}
+        """
+    ).format(columns=_DETAIL_SQL)
+    params = {"id": ticket_id, "sources": list(sources), "by": requested_by}
+    return await _fetch_ticket(conn, query, params)
+
+
 async def mark_failed(conn: AsyncConnection, ticket_id: UUID, error: str) -> None:
     """Record a failure. Clears any reply, so nothing half-finished can be sent."""
     await conn.execute(
@@ -263,6 +320,27 @@ async def lock_status(
     )
     row = await cursor.fetchone()
     return (row[0], row[1]) if row else None
+
+
+async def lock_capped_intake(conn: AsyncConnection) -> None:
+    """Hold the capped-intake lock until the transaction ends."""
+    await conn.execute("SELECT pg_advisory_xact_lock(%s)", (CAPPED_INTAKE_LOCK_ID,))
+
+
+async def form_usage(conn: AsyncConnection, source: TicketSource) -> FormUsage:
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(FORM_USAGE_SQL, {"source": source})
+        row = await cur.fetchone()
+    if row is None:  # an aggregate always returns one row
+        raise RuntimeError("the usage query returned no row")
+    return FormUsage(**row)
+
+
+async def count_by_status(conn: AsyncConnection, stuck_after_minutes: int) -> list[StatusCount]:
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(COUNT_BY_STATUS_SQL, {"stuck": stuck_after_minutes})
+        rows = await cur.fetchall()
+    return [StatusCount(**row) for row in rows]
 
 
 async def llm_usage(conn: AsyncConnection, ticket_id: UUID) -> LLMUsage:
@@ -306,15 +384,23 @@ def escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def encode_cursor(received_at: datetime, ticket_id: UUID) -> str:
-    raw = json.dumps([received_at.isoformat(), str(ticket_id)]).encode()
+def encode_cursor(received_at: datetime, ticket_id: UUID, order: TicketOrder = "newest") -> str:
+    """An opaque position in the list. A cursor for the oldest-first order says so, and
+    is refused for the other order (it would skip or repeat tickets)."""
+    position: list[str] = [received_at.isoformat(), str(ticket_id)]
+    if order == "oldest":
+        position.append("oldest")
+    raw = json.dumps(position).encode()
     return base64.urlsafe_b64encode(raw).decode().rstrip("=")
 
 
-def decode_cursor(cursor: str) -> tuple[datetime, UUID]:
+def decode_cursor(cursor: str, order: TicketOrder = "newest") -> tuple[datetime, UUID]:
     try:
         padded = cursor + "=" * (-len(cursor) % 4)
-        received_at, ticket_id = json.loads(base64.urlsafe_b64decode(padded))
+        received_at, ticket_id, *rest = json.loads(base64.urlsafe_b64decode(padded))
+        cursor_order = "oldest" if rest == ["oldest"] else "newest" if not rest else None
+        if cursor_order != order:
+            raise ValueError("the cursor belongs to another sort order")
         return datetime.fromisoformat(received_at), UUID(ticket_id)
     except (binascii.Error, ValueError, TypeError) as error:
         raise InvalidCursor("invalid cursor") from error

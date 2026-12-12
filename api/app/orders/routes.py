@@ -9,10 +9,16 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Path, Query, Request, status
 from pydantic import BaseModel
 
+from app.auth.dashboard import DASHBOARD_ACCESS, DASHBOARD_RESPONSES
 from app.orders.models import Order
 from app.orders.provider import OrdersProvider
 
-router = APIRouter(prefix="/mock-shopify", tags=["mock-shopify"])
+router = APIRouter(
+    prefix="/mock-shopify",
+    tags=["mock-shopify"],
+    dependencies=[DASHBOARD_ACCESS],
+    responses=DASHBOARD_RESPONSES,
+)
 
 # Deliberately loose: enough to reject obvious garbage without an email-validator dependency.
 EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"

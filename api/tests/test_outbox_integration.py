@@ -18,7 +18,6 @@ from uuid import UUID, uuid4
 import psycopg
 import pytest
 import pytest_asyncio
-from fastapi.testclient import TestClient
 from psycopg_pool import AsyncConnectionPool
 
 from app.agent.factory import create_ticket_agent
@@ -37,6 +36,7 @@ from app.stats.queries import collect_stats
 from app.tickets import service
 from app.tickets.models import NewTicket, TicketSource
 from tests.conftest import scratch_database
+from tests.dashboard import ACTOR_HEADERS, TEST_ACTOR, TEST_DASHBOARD_SECRET, dashboard_client
 from tests.signed import TEST_OUTBOX_SECRET, TEST_WEBHOOK_SECRET, signed_post
 
 pytestmark = pytest.mark.integration
@@ -52,6 +52,7 @@ def settings(database_url: str) -> Iterator[Settings]:
             app_env="test",
             webhook_secret=TEST_WEBHOOK_SECRET,
             outbox_secret=TEST_OUTBOX_SECRET,
+            dashboard_api_token=TEST_DASHBOARD_SECRET,
         )
 
         async def ingest() -> None:
@@ -192,14 +193,13 @@ async def test_a_reply_approved_or_edited_by_a_person_is_queued_a_rejected_one_i
     waiting = [await processed(pool, settings, REFUND, "n8n") for _ in range(3)]
     assert all(t.status == "awaiting_approval" and t.reply_status == "none" for t in waiting)
 
+    edit = HumanDecision(action="edit", reply_text="We will call you.")
     approved = await service.decide_ticket(
-        pool, agent, waiting[0].id, HumanDecision(action="approve")
+        pool, agent, waiting[0].id, HumanDecision(action="approve"), decided_by=TEST_ACTOR
     )
-    edited = await service.decide_ticket(
-        pool, agent, waiting[1].id, HumanDecision(action="edit", reply_text="We will call you.")
-    )
+    edited = await service.decide_ticket(pool, agent, waiting[1].id, edit, decided_by=TEST_ACTOR)
     rejected = await service.decide_ticket(
-        pool, agent, waiting[2].id, HumanDecision(action="reject")
+        pool, agent, waiting[2].id, HumanDecision(action="reject"), decided_by=TEST_ACTOR
     )
 
     assert (approved.status, approved.reply_status) == ("approved", "pending")
@@ -376,7 +376,7 @@ async def test_results(pool: AsyncConnectionPool, settings: Settings) -> None:
     failed = {"claim_id": str(claim_id), "sent": False, "error": "550 5.1.1\r\nUser unknown"}
 
     def calls() -> list[Any]:
-        with TestClient(create_app(settings)) as client:
+        with dashboard_client(create_app(settings)) as client:
             return [
                 signed_post(client, f"/outbox/{to_send}/result", sent),
                 signed_post(client, f"/outbox/{to_send}/result", sent),  # repeated
@@ -441,9 +441,9 @@ async def test_retry(pool: AsyncConnectionPool, settings: Settings) -> None:
         )
 
     def calls() -> list[Any]:
-        with TestClient(create_app(settings)) as client:
+        with dashboard_client(create_app(settings)) as client:
             retries = [
-                client.post(f"/tickets/{ticket_id}/reply/retry")
+                client.post(f"/tickets/{ticket_id}/reply/retry", headers=ACTOR_HEADERS)
                 for ticket_id in (failed, stuck, fresh, sent, nothing, uuid4())
             ]
             late_result = signed_post(
@@ -456,6 +456,8 @@ async def test_retry(pool: AsyncConnectionPool, settings: Settings) -> None:
     codes = [response.status_code for response in responses]
     assert codes == [200, 200, 409, 409, 409, 404, 409]
     assert responses[0].json()["reply_status"] == "pending"
+    assert responses[0].json()["reply_retried_by"] == TEST_ACTOR
+    assert responses[0].json()["reply_retried_at"] is not None
     assert responses[0].json()["id"] == str(failed)
     assert "15 minutes" in responses[2].json()["detail"]
     assert responses[3].json() == {

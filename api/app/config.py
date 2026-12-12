@@ -63,6 +63,18 @@ class Settings(BaseSettings):
     # How many tickets from the webhook the API processes with the agent at the same time.
     intake_max_concurrency: int = Field(default=2, ge=1, le=32)
 
+    # Dashboard access (app/auth/dashboard.py, docs/adr/0007-dashboard-access.md). The
+    # dashboard's server sends `Authorization: Bearer <DASHBOARD_API_TOKEN>` to every
+    # dashboard endpoint. Unset, shorter than 32 characters, or equal to WEBHOOK_SECRET or
+    # OUTBOX_SECRET: those endpoints answer 503.
+    dashboard_api_token: SecretStr | None = None
+    # Spend caps for the dashboard's test form: tickets with source 'test_form' that
+    # reached the API in the last hour and in the last 24 hours. At a cap the webhook
+    # answers 429 with Retry-After and creates nothing. 0 turns the test form off. Emails
+    # from n8n are never capped by these.
+    test_form_max_per_hour: int = Field(default=20, ge=0, le=10_000)
+    test_form_max_per_day: int = Field(default=200, ge=0, le=100_000)
+
     # Weekly reports (app/analytics). When enabled, the API regenerates reports shortly
     # after it starts and then every day at REPORT_HOUR_UTC: the current week, and each
     # past week until REPORT_GRACE_DAYS after its end (late emails and decisions still

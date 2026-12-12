@@ -8,15 +8,21 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.main import create_app
 from app.stats.queries import ratio, stats_window
+from tests.dashboard import TEST_DASHBOARD_SECRET, dashboard_client
 
 UNREACHABLE_DATABASE_URL = "postgresql://nobody:nothing@127.0.0.1:1/nowhere"
 
 
 @pytest.fixture
 def client() -> TestClient:
-    app = create_app(Settings(database_url=UNREACHABLE_DATABASE_URL, llm_mock=True))
+    settings = Settings(
+        database_url=UNREACHABLE_DATABASE_URL,
+        llm_mock=True,
+        dashboard_api_token=TEST_DASHBOARD_SECRET,
+    )
+    app = create_app(settings)
     app.state.pool = None  # lifespan not started: any database access would fail loudly
-    return TestClient(app)
+    return dashboard_client(app)
 
 
 @pytest.mark.parametrize("days", ["0", "91", "-1", "seven", "1.5"])

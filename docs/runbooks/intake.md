@@ -11,7 +11,7 @@ n8n --signed (OUTBOX_SECRET)--> POST /outbox/claim --> 'sending' --> n8n sends t
 n8n --signed (OUTBOX_SECRET)--> POST /outbox/{ticket_id}/result --> 'sent' or 'failed'
 ```
 
-Until milestone 8 adds authentication, keep the API on localhost or the docker network only: the dashboard endpoints are unauthenticated, and approving a ticket or retrying a reply sends real email.
+The dashboard endpoints (`/tickets`, `/stats`, `/reports/weekly`, `/policies`, `/mock-shopify`, `/dashboard`) need the dashboard's service token, and the endpoints that change a ticket also name the operator ([ADR 0007](../adr/0007-dashboard-access.md)). Keep the API itself off the public internet all the same: only the dashboard's server and n8n need to reach it.
 
 ## Configuration
 
@@ -22,6 +22,9 @@ Until milestone 8 adds authentication, keep the API on localhost or the docker n
 | `WEBHOOK_TOLERANCE_S` | 300 | How far (seconds, either direction) a signed request's timestamp may be from the API's clock. |
 | `WEBHOOK_MAX_BODY_BYTES` | 262144 | Larger bodies on any signed endpoint get 413 before anything else is checked. |
 | `INTAKE_MAX_CONCURRENCY` | 2 | Tickets the API processes with the agent at the same time. |
+| `DASHBOARD_API_TOKEN` | unset | Bearer token of the dashboard's server, for the dashboard endpoints. At least 32 characters and different from both signing secrets; otherwise those endpoints answer 503. |
+| `TEST_FORM_MAX_PER_HOUR` | 20 | Test-form emails (`source` `test_form`) accepted in any rolling hour; more get 429 with `Retry-After`. 0 turns the test form off. n8n is never capped. |
+| `TEST_FORM_MAX_PER_DAY` | 200 | The same over any rolling 24 hours. |
 
 Generate each secret with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
 
@@ -72,6 +75,7 @@ Responses to expect from every signed endpoint:
 |---|---|
 | 401 `invalid signature` | Missing or malformed headers, the wrong secret (the webhook secret does not open the outbox, and the other way round), a body or path that differs from what was signed, or a timestamp more than `WEBHOOK_TOLERANCE_S` away. Check the clocks first, then that the exact bytes were signed with the right secret. |
 | 413 | Body larger than `WEBHOOK_MAX_BODY_BYTES`. |
+| 429 (test form only) | `TEST_FORM_MAX_PER_HOUR` or `TEST_FORM_MAX_PER_DAY` is reached. Nothing was created; `Retry-After` says in how many seconds the oldest counted ticket leaves the window. A repeated `message_id` still gets its existing ticket (200). |
 | 422 | Signed correctly, but the JSON does not fit the payload: unknown fields (such as `reply_to`), a `message_id` with spaces, `<`, `>` or non-ASCII characters, control characters other than tab and newlines in the text fields, or data the database cannot store. Do not retry a 422: the same email will fail the same way. |
 | 503 `webhook signing is not configured` / `outbox signing is not configured` | The corresponding secret is unset or too short on the API. |
 | 503 `... database error` | The database is unreachable; retrying later is right. |
@@ -108,6 +112,13 @@ When the model provider is down (or the key is wrong, or the account is out of c
 
    (Leave out `--allow-real-llm` in mock mode.) This also processes tickets still in `received`. Tickets that fail again stay `failed` with the new error.
 
+   For a single ticket, the dashboard's "reprocess" action does the same through the API: only for a `failed` ticket from n8n or the test form (409 otherwise), in the background with the API's own model (a real one costs money), recording who asked in `reprocessed_by`. By hand:
+
+   ```
+   curl -X POST http://127.0.0.1:8000/tickets/<ticket id>/reprocess \
+     -H "Authorization: Bearer $DASHBOARD_API_TOKEN" -H "X-Copilot-Actor: ops"
+   ```
+
 ## Tickets stuck in 'processing'
 
 A normal shutdown never leaves a ticket in `processing`: a run that is cancelled puts its ticket back to `received`, or finishes saving its result. A ticket can still stay in `processing` if the process died without shutting down (SIGKILL, an out-of-memory kill, power loss), or if the database was unreachable at the moment a cancelled run tried to put its ticket back. Nothing resets these automatically, because another process might really be working on them. When you are sure no run is in progress (for example, the API has been up for several minutes and the ticket's `updated_at` is older than that), put it back and process it:
@@ -126,10 +137,11 @@ The ticket detail (`GET /tickets/{id}`) shows `reply_status`, `reply_claimed_at`
 - `failed`: n8n reported an error (see `reply_error`). Fix the cause (mail credentials, a bounced address), then retry.
 - `sending` for more than a few minutes: n8n claimed the reply but never reported a result. It may or may not have sent the email. Check the mailbox's sent folder before retrying.
 
-Retry puts the reply back in the queue for the next claim:
+Retry puts the reply back in the queue for the next claim, and records who asked (`reply_retried_by`, `reply_retried_at`):
 
 ```
-curl -X POST http://127.0.0.1:8000/tickets/<ticket id>/reply/retry
+curl -X POST http://127.0.0.1:8000/tickets/<ticket id>/reply/retry \
+  -H "Authorization: Bearer $DASHBOARD_API_TOKEN" -H "X-Copilot-Actor: ops"
 ```
 
 It answers 200 with the ticket for a `failed` reply, or for one in `sending` whose claim is at least 15 minutes old; 409 otherwise (too early, already sent, or nothing to send). A retried stuck reply can reach the customer twice; that is why the API never does this by itself.

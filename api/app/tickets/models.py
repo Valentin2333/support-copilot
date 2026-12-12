@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 from app.agent.schemas import ApprovalReason, Category
 
@@ -22,6 +22,17 @@ TicketSource = Literal["demo", "n8n", "test_form", "eval"]
 DecisionActionColumn = Literal["auto", "approve", "edit", "reject"]
 # Delivery of the final reply through the outbox (app/outbox). 'none': nothing to send.
 ReplyStatus = Literal["none", "pending", "sending", "sent", "failed"]
+# The ticket list's sort order, by received_at.
+TicketOrder = Literal["newest", "oldest"]
+# What the agent's order lookup found (see `Ticket.order_lookup`).
+OrderLookupResult = Literal[
+    "found",  # the order named in the ticket, and it belongs to the sender
+    "email_mismatch",  # the named order exists but belongs to another email address
+    "not_found",  # no order with the named number
+    "found_by_email",  # no number named; the sender's most recent order was used
+    "none_for_email",  # no number named, and the sender has no orders
+    "not_looked_up",  # the agent did not need an order
+]
 
 MAX_BODY_CHARS = 20_000
 EMAIL_SHAPE = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
@@ -112,6 +123,11 @@ class TicketSummary(BaseModel):
     order_number: str | None
     approval_required: bool | None
     approval_reasons: list[ApprovalReason]
+    decision_action: DecisionActionColumn | None
+    reply_status: ReplyStatus = Field(
+        description="Delivery of final_reply: none (nothing to send), pending, sending, "
+        "sent or failed. Only email tickets (source n8n) are ever sent."
+    )
     created_at: datetime
     updated_at: datetime
     llm_cost_usd: float | None = Field(
@@ -131,24 +147,35 @@ class Ticket(TicketSummary):
     decision_summary: str | None
     draft_reply: str | None
     final_reply: str | None
-    decision_action: DecisionActionColumn | None
     decided_by: str | None
     decided_at: datetime | None
     decision_note: str | None
     error: str | None
-    reply_status: ReplyStatus = Field(
-        description="Delivery of final_reply: none (nothing to send), pending, sending, "
-        "sent or failed. Only email tickets (source n8n) are ever sent."
+    reprocessed_by: str | None = Field(
+        default=None, description="The operator who last sent the failed ticket back to the agent."
     )
+    reprocessed_at: datetime | None = None
     reply_claimed_at: datetime | None = Field(
         description="When the sender claimed the reply; a retry of a reply stuck in "
         "'sending' is allowed 15 minutes after this."
     )
     reply_sent_at: datetime | None
     reply_error: str | None = Field(description="The sender's short error when 'failed'.")
+    reply_retried_by: str | None = Field(
+        default=None, description="The operator who last put the reply back in the queue."
+    )
+    reply_retried_at: datetime | None = None
     llm_usage: LLMUsage | None = Field(
         default=None, description="Filled in by the detail endpoint."
     )
+
+    @computed_field(  # type: ignore[prop-decorator]
+        description="What the order lookup found; null until the agent has run. Read from "
+        "the lookup's tool call and the policy gate's reasons, so it needs no column."
+    )
+    @property
+    def order_lookup(self) -> OrderLookupResult | None:
+        return order_lookup_result(self.status, self.tool_calls, self.approval_reasons)
 
 
 class TicketPage(BaseModel):
@@ -158,9 +185,57 @@ class TicketPage(BaseModel):
     )
 
 
+class TicketCounts(BaseModel):
+    """Live counts for the dashboard's navigation badges (all tickets, any age)."""
+
+    total: int
+    by_status: dict[TicketStatus, int] = Field(description="Every status, zeros included.")
+    replies_failed: int = Field(description="Replies the sender reported as failed.")
+    replies_stuck: int = Field(
+        description="Replies in 'sending' for 15 minutes or more (retry is allowed)."
+    )
+
+
+@dataclass(frozen=True)
+class StatusCount:
+    status: TicketStatus
+    tickets: int
+    replies_failed: int
+    replies_stuck: int
+
+
+@dataclass(frozen=True)
+class FormUsage:
+    """Tickets of one source that reached the API in the last hour and the last 24 hours,
+    and the oldest of each (null when there is none). `now` is the database's clock."""
+
+    last_hour: int
+    oldest_last_hour: datetime | None
+    last_day: int
+    oldest_last_day: datetime | None
+    now: datetime
+
+
+def order_lookup_result(
+    status: TicketStatus, tool_calls: list[ToolCall], reasons: list[ApprovalReason]
+) -> OrderLookupResult | None:
+    if status in ("received", "processing"):
+        return None
+    tools = {call.tool: call for call in tool_calls}
+    if "lookup_order" in tools:
+        if "order_not_found" in reasons or tools["lookup_order"].result == "not found":
+            return "not_found"
+        return "email_mismatch" if "order_email_mismatch" in reasons else "found"
+    if "find_orders_by_email" in tools:
+        no_orders = tools["find_orders_by_email"].result == "no orders"
+        return "none_for_email" if no_orders else "found_by_email"
+    # A failed run may have stopped before the lookup: then nothing is known.
+    return None if status == "failed" else "not_looked_up"
+
+
 @dataclass(frozen=True)
 class TicketFilters:
-    status: TicketStatus | None = None
+    statuses: tuple[TicketStatus, ...] = ()  # any of these; empty: every status
     category: Category | None = None
     approval_required: bool | None = None
     text: str | None = None  # matched against subject and customer email
