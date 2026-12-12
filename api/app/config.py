@@ -63,11 +63,14 @@ class Settings(BaseSettings):
     # How many tickets from the webhook the API processes with the agent at the same time.
     intake_max_concurrency: int = Field(default=2, ge=1, le=32)
 
-    # Weekly reports (app/analytics). When enabled, the API regenerates the current week's
-    # report every day at REPORT_HOUR_UTC and finalises the previous week once it is over.
-    # Several API instances are fine: a Postgres advisory lock lets only one run it.
+    # Weekly reports (app/analytics). When enabled, the API regenerates reports shortly
+    # after it starts and then every day at REPORT_HOUR_UTC: the current week, and each
+    # past week until REPORT_GRACE_DAYS after its end (late emails and decisions still
+    # count); the run after that closes the week for good. With several API instances, a
+    # Postgres advisory lock makes one of them run the job and the others skip that run.
     reports_enabled: bool = True
     report_hour_utc: int = Field(default=2, ge=0, le=23)
+    report_grace_days: int = Field(default=7, ge=0, le=60)
 
 
 @lru_cache

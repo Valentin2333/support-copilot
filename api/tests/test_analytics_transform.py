@@ -13,13 +13,16 @@ from app.analytics.transform import (
     UNRECOGNIZED_REASON,
     build_metrics,
     calls_frame,
+    reason_codes,
     tickets_frame,
 )
-from app.analytics.weeks import WeekWindow, last_complete_week, week_containing
+from app.analytics.weeks import WeekWindow, due_weeks, last_complete_week, week_containing
 
 WEEK = WeekWindow(date(2026, 12, 7))  # Monday
 MONDAY = datetime(2026, 12, 7, tzinfo=UTC)
 AFTER_THE_WEEK = datetime(2026, 12, 14, 2, tzinfo=UTC)
+GRACE_DAYS = 7
+AFTER_THE_GRACE = datetime(2026, 12, 21, 2, tzinfo=UTC)
 
 _ticket_number = 0
 
@@ -65,7 +68,7 @@ def metrics(
     calls: list[dict[str, Any]] | None = None,
     *,
     previous: int = 0,
-    generated_at: datetime = AFTER_THE_WEEK,
+    generated_at: datetime = AFTER_THE_GRACE,
 ) -> WeeklyMetrics:
     return build_metrics(
         tickets_frame(tickets),
@@ -73,6 +76,7 @@ def metrics(
         previous_week_tickets=previous,
         window=WEEK,
         generated_at=generated_at,
+        grace_days=GRACE_DAYS,
     )
 
 
@@ -156,9 +160,44 @@ def test_week_over_week_change() -> None:
     assert metrics([], previous=3).volume.change_rate == pytest.approx(-1.0)
 
 
-def test_a_report_is_complete_only_when_generated_after_the_week() -> None:
-    assert metrics([], generated_at=AFTER_THE_WEEK).week.is_complete
-    assert not metrics([], generated_at=datetime(2026, 12, 13, 2, tzinfo=UTC)).week.is_complete
+def test_a_report_is_partial_then_open_for_the_grace_period_then_complete() -> None:
+    during = metrics([], generated_at=datetime(2026, 12, 13, 2, tzinfo=UTC))
+    open_week = metrics([], generated_at=AFTER_THE_WEEK)
+    last_open = metrics([], generated_at=datetime(2026, 12, 20, 23, 59, tzinfo=UTC))
+    closed = metrics([], generated_at=AFTER_THE_GRACE)
+
+    assert [m.week.state for m in (during, open_week, last_open, closed)] == [
+        "partial",
+        "open",
+        "open",
+        "complete",
+    ]
+    assert [m.week.is_complete for m in (during, open_week, closed)] == [False, False, True]
+    assert closed.week.closes_at == datetime(2026, 12, 21, tzinfo=UTC)
+    assert "Snapshot at 2026-12-13 02:00 UTC. The week is not over yet" in render_markdown(during)
+    assert "stays open until 2026-12-21 00:00 UTC (a 7-day grace period)" in render_markdown(
+        open_week
+    )
+    assert (
+        "Closed after a 7-day grace period; decisions after 2026-12-21 02:00 UTC are not "
+        "included." in render_markdown(closed)
+    )
+
+
+def test_a_decision_after_the_week_but_within_the_grace_period_is_counted() -> None:
+    created = MONDAY + timedelta(days=6, hours=22)  # Sunday night
+    sunday_ticket = ticket(
+        created,
+        status="approved",
+        decision_action="approve",
+        decided_at=created + timedelta(hours=11),  # Monday morning
+    )
+
+    m = metrics([sunday_ticket], generated_at=AFTER_THE_WEEK)
+
+    assert m.week.state == "open"
+    assert m.approvals.approved == 1
+    assert m.approvals.decision_time_p50_s == pytest.approx(11 * 3600)
 
 
 # --- Top issues ---------------------------------------------------------------------
@@ -197,6 +236,16 @@ def test_anything_but_a_known_reason_code_is_replaced_so_no_text_can_leak() -> N
     keys = [reason.key for reason in m.top_issues.approval_reasons]
     assert keys == ["refund_request", UNRECOGNIZED_REASON]
     assert "jan@example.com" not in m.model_dump_json()
+
+
+def test_reason_codes_survive_any_jsonb_value() -> None:
+    odd: list[object] = ["complaint", 42, None, {"code": "refund_request"}, ["x"], True]
+
+    assert reason_codes(odd) == ["complaint"] + [UNRECOGNIZED_REASON] * 5
+    assert reason_codes({"not": "a list"}) == []
+    assert reason_codes(None) == []
+    m = metrics([ticket(approval_reasons=odd)])
+    assert {r.key for r in m.top_issues.approval_reasons} == {"complaint", UNRECOGNIZED_REASON}
 
 
 def test_customer_text_columns_never_reach_the_report() -> None:
@@ -367,6 +416,7 @@ def test_cost_per_model() -> None:
         call(model_requested="m/a", cost_usd=Decimal("0.001")),
         call(model_requested="m/a", cost_usd=None),
         call(model_requested="m/b", status="error", prompt_tokens=None, cost_usd=None),
+        call(model_requested="m/b", status="timeout", prompt_tokens=None, cost_usd=None),
     ]
 
     by_model = {row.model: row for row in metrics([], rows).llm.by_model}
@@ -375,7 +425,8 @@ def test_cost_per_model() -> None:
     assert by_model["m/a"].cost_usd == pytest.approx(0.001)
     assert by_model["m/a"].calls_without_cost == 1
     assert by_model["m/b"].cost_usd is None
-    assert by_model["m/b"].errors == 1
+    assert by_model["m/b"].errors == 1  # status 'error' only, like /stats
+    assert by_model["m/b"].timeouts == 1
 
 
 def test_the_markdown_covers_every_section() -> None:
@@ -392,4 +443,52 @@ def test_the_markdown_covers_every_section() -> None:
     ):
         assert heading in markdown
     assert "Tickets: **1** (previous week 2, -1, -50.0%)" in markdown
-    assert "Final: generated after the week ended." in markdown
+    assert "Closed after a 7-day grace period" in markdown
+
+
+# --- Which weeks the nightly job regenerates ------------------------------------------
+
+
+def starts(weeks: list[WeekWindow]) -> list[date]:
+    return [week.start for week in weeks]
+
+
+def test_due_weeks_follow_a_week_from_partial_through_open_to_closed() -> None:
+    # The week of 2026-12-07 ends 2026-12-14 00:00 and closes 2026-12-21 00:00.
+    saturday = datetime(2026, 12, 12, 2, tzinfo=UTC)
+    monday = datetime(2026, 12, 14, 2, tzinfo=UTC)
+    next_sunday = datetime(2026, 12, 20, 2, tzinfo=UTC)
+    closing_monday = datetime(2026, 12, 21, 2, tzinfo=UTC)
+    later = datetime(2026, 12, 22, 2, tzinfo=UTC)
+
+    # Partial: the current week, plus the one before, still within its grace period.
+    assert starts(due_weeks(saturday, 7, [])) == [date(2026, 11, 30), date(2026, 12, 7)]
+    # Open: regenerated every night of the grace period, along with the new week.
+    assert starts(due_weeks(monday, 7, [date(2026, 12, 7)])) == [
+        date(2026, 12, 7),
+        date(2026, 12, 14),
+    ]
+    assert starts(due_weeks(next_sunday, 7, [date(2026, 12, 7), date(2026, 12, 14)])) == [
+        date(2026, 12, 7),
+        date(2026, 12, 14),
+    ]
+    # The first run after the grace period regenerates it once more, which closes it...
+    assert starts(due_weeks(closing_monday, 7, [date(2026, 12, 7), date(2026, 12, 14)])) == [
+        date(2026, 12, 7),
+        date(2026, 12, 14),
+        date(2026, 12, 21),
+    ]
+    # ...and once stored as complete it is no longer due.
+    assert starts(due_weeks(later, 7, [date(2026, 12, 14), date(2026, 12, 21)])) == [
+        date(2026, 12, 14),
+        date(2026, 12, 21),
+    ]
+
+
+def test_without_a_grace_period_a_week_closes_at_the_first_run_after_it() -> None:
+    monday = datetime(2026, 12, 14, 2, tzinfo=UTC)
+    assert starts(due_weeks(monday, 0, [date(2026, 12, 7)])) == [
+        date(2026, 12, 7),
+        date(2026, 12, 14),
+    ]
+    assert starts(due_weeks(monday, 0, [])) == [date(2026, 12, 14)]

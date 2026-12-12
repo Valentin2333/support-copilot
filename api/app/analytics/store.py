@@ -7,7 +7,12 @@ from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from app.analytics.models import WeeklyMetrics, WeeklyReport, WeeklyReportSummary
+from app.analytics.models import (
+    REPORT_VERSION,
+    WeeklyMetrics,
+    WeeklyReport,
+    WeeklyReportSummary,
+)
 
 UPSERT_SQL = """
 INSERT INTO weekly_reports
@@ -23,16 +28,20 @@ SET generated_at = EXCLUDED.generated_at,
 """
 
 LIST_SQL = """
-SELECT week_start, generated_at, is_complete
+SELECT week_start, generated_at, is_complete, report_version
 FROM weekly_reports
 ORDER BY week_start DESC
 LIMIT %(limit)s
 """
 
 GET_SQL = """
-SELECT week_start, generated_at, is_complete, metrics, markdown
+SELECT week_start, generated_at, is_complete, report_version, metrics, markdown
 FROM weekly_reports
 WHERE week_start = %(week_start)s
+"""
+
+UNCLOSED_SQL = """
+SELECT week_start FROM weekly_reports WHERE NOT is_complete ORDER BY week_start
 """
 
 
@@ -52,12 +61,28 @@ async def save_report(conn: AsyncConnection, metrics: WeeklyMetrics, markdown: s
 
 async def list_reports(conn: AsyncConnection, limit: int) -> list[WeeklyReportSummary]:
     rows = await _all(conn, LIST_SQL, {"limit": limit})
-    return [WeeklyReportSummary.model_validate(row) for row in rows]
+    return [WeeklyReportSummary.model_validate(row | outdated(row)) for row in rows]
 
 
 async def get_report(conn: AsyncConnection, week_start: date) -> WeeklyReport | None:
+    """The stored report. One stored by another REPORT_VERSION comes back with
+    `outdated: true` and no metrics, instead of failing validation; regenerate the
+    week to upgrade it."""
     rows = await _all(conn, GET_SQL, {"week_start": week_start})
-    return WeeklyReport.model_validate(rows[0]) if rows else None
+    if not rows:
+        return None
+    row = rows[0] | outdated(rows[0])
+    if row["outdated"]:
+        row["metrics"] = None
+    return WeeklyReport.model_validate(row)
+
+
+async def unclosed_weeks(conn: AsyncConnection) -> list[date]:
+    return [row["week_start"] for row in await _all(conn, UNCLOSED_SQL, {})]
+
+
+def outdated(row: dict[str, Any]) -> dict[str, bool]:
+    return {"outdated": row["report_version"] != REPORT_VERSION}
 
 
 async def _all(

@@ -19,12 +19,13 @@ import pytest_asyncio
 from fastapi.testclient import TestClient
 from psycopg_pool import AsyncConnectionPool
 
-from app.analytics import weekly_report
-from app.analytics.extract import TICKETS_SQL
+from app.analytics import scheduler, weekly_report
+from app.analytics.extract import CALLS_SQL, TICKETS_SQL
+from app.analytics.models import REPORT_VERSION, WeeklyMetrics, WeeklyReport
 from app.analytics.scheduler import REPORT_LOCK_ID, run_nightly_reports
 from app.analytics.service import generate_weekly_report
 from app.analytics.store import get_report, list_reports
-from app.analytics.transform import TICKET_COLUMNS
+from app.analytics.transform import CALL_COLUMNS, TICKET_COLUMNS
 from app.analytics.weeks import WeekWindow
 from app.config import Settings
 from app.db import create_pool
@@ -37,6 +38,7 @@ WEEK = WeekWindow(date(2026, 11, 30))
 MONDAY = datetime(2026, 11, 30, tzinfo=UTC)
 CUSTOMER_EMAIL = "zoe.quist@example.com"
 CUSTOMER_TEXT = "Zoë Quist, card ending 4242"
+GRACE_DAYS = 7
 
 
 @pytest.fixture(scope="module")
@@ -151,37 +153,48 @@ async def seed_week(pool: AsyncConnectionPool) -> None:
     await add_ticket(pool, MONDAY + timedelta(days=7))  # the next week
 
 
-def test_the_extract_query_selects_exactly_the_report_columns() -> None:
-    selected = TICKETS_SQL.split("SELECT", 1)[1].split("FROM", 1)[0]
-    assert [column.strip() for column in selected.split(",")] == list(TICKET_COLUMNS)
+def test_the_extract_queries_select_exactly_the_report_columns() -> None:
+    for query, columns in [(TICKETS_SQL, TICKET_COLUMNS), (CALLS_SQL, CALL_COLUMNS)]:
+        selected = query.split("SELECT", 1)[1].split("FROM", 1)[0]
+        assert [column.strip() for column in selected.split(",")] == list(columns)
+
+
+async def generate(pool: AsyncConnectionPool, now: datetime) -> tuple[WeeklyMetrics, str]:
+    async with pool.connection() as conn:
+        return await generate_weekly_report(conn, WEEK, grace_days=GRACE_DAYS, now=now)
+
+
+async def stored(pool: AsyncConnectionPool) -> dict[date, WeeklyReport]:
+    async with pool.connection() as conn:
+        reports = [await get_report(conn, s.week_start) for s in await list_reports(conn, 50)]
+    return {report.week_start: report for report in reports if report is not None}
 
 
 @pytest.mark.asyncio
-async def test_generating_a_week_twice_keeps_one_row_with_the_latest_numbers(
+async def test_generating_a_week_again_keeps_one_row_with_the_latest_numbers(
     pool: AsyncConnectionPool,
 ) -> None:
     await seed_week(pool)
-    first_run = datetime(2026, 12, 5, 2, tzinfo=UTC)
-    second_run = datetime(2026, 12, 7, 2, tzinfo=UTC)
+    during_week = datetime(2026, 12, 5, 2, tzinfo=UTC)
+    after_grace = datetime(2026, 12, 14, 2, tzinfo=UTC)
 
-    async with pool.connection() as conn:
-        partial, _ = await generate_weekly_report(conn, WEEK, first_run)
+    partial, _ = await generate(pool, during_week)
     await add_ticket(pool, MONDAY + timedelta(days=5))
-    async with pool.connection() as conn:
-        final, markdown = await generate_weekly_report(conn, WEEK, second_run)
-        stored = await get_report(conn, WEEK.start)
-        listed = await list_reports(conn, 10)
+    final, markdown = await generate(pool, after_grace)
+    reports = await stored(pool)
 
     assert partial.volume.tickets == 3
-    assert not partial.week.is_complete
-    assert [summary.week_start for summary in listed] == [WEEK.start]
-    assert stored is not None
-    assert stored.generated_at == second_run
-    assert stored.is_complete
-    assert stored.metrics == final
-    assert stored.markdown == markdown
+    assert partial.week.state == "partial"
+    assert list(reports) == [WEEK.start]
+    report = reports[WEEK.start]
+    assert report.generated_at == after_grace
+    assert report.is_complete
+    assert not report.outdated
+    assert report.metrics == final
+    assert report.markdown == markdown
 
     m = final
+    assert m.week.state == "complete"
     assert m.volume.tickets == 4
     assert m.volume.previous_week_tickets == 1
     assert m.top_issues.categories[0].key == "refund"
@@ -193,18 +206,80 @@ async def test_generating_a_week_twice_keeps_one_row_with_the_latest_numbers(
     assert m.llm.cost_per_ticket_is_lower_bound
     assert m.mock_llm.calls == 1
     for secret in (CUSTOMER_EMAIL, "Zoë", "4242", "classification failed"):
-        assert secret not in stored.markdown
-        assert secret not in stored.metrics.model_dump_json()
+        assert secret not in report.markdown
+        assert secret not in m.model_dump_json()
 
 
 @pytest.mark.asyncio
-async def test_the_nightly_job_finalises_last_week_once_and_then_only_the_current_week(
+async def test_a_decision_made_after_the_week_counts_while_the_week_is_open(
     pool: AsyncConnectionPool,
 ) -> None:
-    monday_night = datetime(2026, 12, 7, 2, tzinfo=UTC)
+    sunday_night = MONDAY + timedelta(days=6, hours=22)
+    await add_ticket(
+        pool,
+        sunday_night,
+        status="approved",
+        decision_action="approve",
+        decided_at=sunday_night + timedelta(hours=10),
+        final_reply="We have refunded your order.",
+    )
 
-    assert await run_nightly_reports(pool, monday_night) == [date(2026, 11, 30), date(2026, 12, 7)]
-    assert await run_nightly_reports(pool, monday_night + timedelta(days=1)) == [date(2026, 12, 7)]
+    m, _ = await generate(pool, datetime(2026, 12, 8, 2, tzinfo=UTC))
+
+    assert m.week.state == "open"
+    assert m.approvals.approved == 1
+    assert m.approvals.decision_time_p50_s == pytest.approx(10 * 3600)
+
+
+@pytest.mark.asyncio
+async def test_the_nightly_job_keeps_a_week_open_for_the_grace_period_then_closes_it_once(
+    pool: AsyncConnectionPool,
+) -> None:
+    async def run(day: int) -> list[date]:
+        now = datetime(2026, 12, day, 2, tzinfo=UTC)
+        return await run_nightly_reports(pool, now, grace_days=GRACE_DAYS)
+
+    # The week of 11-30 ends 12-07 00:00 and closes 12-14 00:00.
+    # 12-05: 11-30 is partial; 11-23 is still in its grace period.
+    assert await run(5) == [date(2026, 11, 23), date(2026, 11, 30)]
+    # 12-07: 11-30 is open; 11-23 is past its grace period and closed by this run.
+    assert await run(7) == [date(2026, 11, 23), date(2026, 11, 30), date(2026, 12, 7)]
+    assert await run(13) == [date(2026, 11, 30), date(2026, 12, 7)]  # still open
+    assert await run(14) == [date(2026, 11, 30), date(2026, 12, 7), date(2026, 12, 14)]
+    closed = (await stored(pool))[WEEK.start]
+    assert closed.is_complete
+    assert closed.generated_at == datetime(2026, 12, 14, 2, tzinfo=UTC)
+
+    # After the grace period the week is never regenerated by the job.
+    assert await run(15) == [date(2026, 12, 7), date(2026, 12, 14)]
+    assert (await stored(pool))[WEEK.start].generated_at == closed.generated_at
+
+
+@pytest.mark.asyncio
+async def test_a_failure_on_one_week_rolls_back_every_week_of_the_run(
+    pool: AsyncConnectionPool, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    earlier = datetime(2026, 12, 8, 2, tzinfo=UTC)
+    await run_nightly_reports(pool, earlier, grace_days=GRACE_DAYS)
+    before = await stored(pool)
+
+    async def fail_on_the_current_week(
+        conn: Any, window: WeekWindow, *, grace_days: int, now: datetime
+    ) -> tuple[WeeklyMetrics, str]:
+        if window.start == date(2026, 12, 14):
+            raise RuntimeError("boom")
+        return await generate_weekly_report(conn, window, grace_days=grace_days, now=now)
+
+    monkeypatch.setattr(scheduler, "generate_weekly_report", fail_on_the_current_week)
+    closing_run = datetime(2026, 12, 14, 2, tzinfo=UTC)
+    with pytest.raises(RuntimeError):
+        await run_nightly_reports(pool, closing_run, grace_days=GRACE_DAYS)
+
+    # Last week (regenerated and closed first, in the same transaction) is rolled back.
+    after = await stored(pool)
+    assert after.keys() == before.keys()
+    assert after[WEEK.start].generated_at == earlier
+    assert not after[WEEK.start].is_complete
 
 
 @pytest.mark.asyncio
@@ -215,12 +290,13 @@ async def test_the_nightly_job_skips_while_another_instance_holds_the_lock(
         settings.database_url, autocommit=True
     ) as other:
         await other.execute("SELECT pg_advisory_lock(%s)", (REPORT_LOCK_ID,))
-        skipped = await run_nightly_reports(pool, datetime(2026, 12, 7, 2, tzinfo=UTC))
+        skipped = await run_nightly_reports(
+            pool, datetime(2026, 12, 7, 2, tzinfo=UTC), grace_days=GRACE_DAYS
+        )
         await other.execute("SELECT pg_advisory_unlock(%s)", (REPORT_LOCK_ID,))
 
     assert skipped == []
-    async with pool.connection() as conn:
-        assert await list_reports(conn, 10) == []
+    assert await stored(pool) == {}
 
 
 @pytest.mark.asyncio
@@ -228,8 +304,7 @@ async def test_the_endpoints_list_and_serve_reports(
     pool: AsyncConnectionPool, settings: Settings
 ) -> None:
     await seed_week(pool)
-    async with pool.connection() as conn:
-        await generate_weekly_report(conn, WEEK, datetime(2026, 12, 7, 2, tzinfo=UTC))
+    await generate(pool, datetime(2026, 12, 7, 2, tzinfo=UTC))
 
     def calls() -> list[Any]:
         with TestClient(create_app(settings)) as client:
@@ -244,14 +319,48 @@ async def test_the_endpoints_list_and_serve_reports(
 
     assert listed.status_code == 200
     assert listed.json() == [
-        {"week_start": "2026-11-30", "generated_at": "2026-12-07T02:00:00Z", "is_complete": True}
+        {
+            "week_start": "2026-11-30",
+            "generated_at": "2026-12-07T02:00:00Z",
+            "is_complete": False,
+            "report_version": REPORT_VERSION,
+            "outdated": False,
+        }
     ]
     assert detail.status_code == 200
     body = detail.json()
     assert body["metrics"]["volume"]["tickets"] == 3
+    assert body["metrics"]["week"]["state"] == "open"
     assert body["markdown"].startswith("# Weekly report: 2026-11-30 to 2026-12-06 (UTC)")
     assert missing.status_code == 404
     assert not_monday.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_a_report_of_an_older_version_is_served_as_outdated_not_as_an_error(
+    pool: AsyncConnectionPool, settings: Settings
+) -> None:
+    async with pool.connection() as conn:
+        await conn.execute(
+            """
+            INSERT INTO weekly_reports
+                (week_start, generated_at, is_complete, report_version, metrics, markdown)
+            VALUES ('2026-11-30', '2026-12-07T02:00:00Z', true, 1,
+                    '{"week": {"start": "2026-11-30"}}', '# An old report')
+            """
+        )
+
+    def calls() -> list[Any]:
+        with TestClient(create_app(settings)) as client:
+            return [client.get("/reports/weekly"), client.get("/reports/weekly/2026-11-30")]
+
+    listed, detail = await asyncio.to_thread(calls)
+
+    assert listed.json()[0]["outdated"] is True
+    assert detail.status_code == 200
+    body = detail.json()
+    assert (body["outdated"], body["report_version"], body["metrics"]) == (True, 1, None)
+    assert body["markdown"] == "# An old report"
 
 
 @pytest.mark.asyncio
@@ -274,11 +383,25 @@ async def test_the_cli_stores_a_week_and_writes_the_markdown(
     assert "week of 2026-11-30" in printed
     assert str(out) in printed
     assert out.read_text(encoding="utf-8").startswith("# Weekly report: 2026-11-30")
-    async with pool.connection() as conn:
-        assert [r.week_start for r in await list_reports(conn, 10)] == [date(2026, 11, 30)]
+    assert list(await stored(pool)) == [date(2026, 11, 30)]
+
+
+def test_the_cli_refuses_a_week_that_has_not_started(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def no_database() -> Settings:
+        raise AssertionError("must not connect")
+
+    monkeypatch.setattr(weekly_report, "get_settings", no_database)
+    next_year = (datetime.now(UTC) + timedelta(days=400)).date().isoformat()
+
+    assert weekly_report.main(["--week", next_year]) == 2
+    assert "has not started yet" in capsys.readouterr().out
 
 
 def test_the_cli_defaults_to_the_last_complete_week() -> None:
     now = datetime(2026, 12, 12, 15, tzinfo=UTC)  # a Saturday
     assert weekly_report.chosen_week(None, now).start == date(2026, 11, 30)
     assert weekly_report.chosen_week(date(2026, 12, 13), now).start == date(2026, 12, 7)
+    assert weekly_report.is_future(WeekWindow(date(2026, 12, 14)), now)
+    assert not weekly_report.is_future(WeekWindow(date(2026, 12, 7)), now)

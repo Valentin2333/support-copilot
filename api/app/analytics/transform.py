@@ -4,15 +4,25 @@
 `build_metrics` computes every number of the report from them. Both are pure, so the
 unit tests build the frames by hand.
 
-Rules, the same as `/stats` (app/stats/queries.py):
+Rules shared with `/stats` (app/stats/queries.py):
 
 - Tickets belong to the week they arrived in (`received_at`), LLM calls to the week
   they were logged in (`created_at`), both in UTC. `build_metrics` applies the week's
   bounds itself, so a row just outside the window can never leak in.
 - Mock calls are counted apart and left out of every cost, latency, token and rate.
 - A cost nobody knows stays unknown: it is counted in `calls_without_cost`, never
-  added as 0. A total with no known cost at all is null.
+  added as 0.
+- Error rate is status 'error' / calls, timeout rate status 'timeout' / calls.
 - Percentiles use linear interpolation, like Postgres' `percentile_cont`.
+
+Where the report differs from `/stats`:
+
+- A cost total with no known cost at all is null (`/stats` sums to 0 and relies on
+  `calls_without_cost` to say so), both overall and per model.
+- `by_model` lists real calls only; `/stats` lists mock models too, marked `is_mock`.
+- The time to a person's decision is reported as median and p90 (`/stats`: p50, p95).
+- A week is a fixed Monday-to-Monday window, and a past week's report is a snapshot taken
+  at `generated_at` (see app/analytics/weeks.py), not a rolling window up to now.
 """
 
 from collections.abc import Iterable, Mapping
@@ -105,11 +115,15 @@ def calls_frame(rows: Iterable[Mapping[str, Any]]) -> pd.DataFrame:
 
 
 def reason_codes(value: object) -> list[str]:
-    """Reason codes only: anything that is not a known code is replaced by a marker,
-    so no free text can reach the report through this column."""
+    """Reason codes only: anything that is not a known code (another string, a number,
+    an object, null) is replaced by a marker, so no free text can reach the report
+    through this column and no odd jsonb value can break it."""
     if not isinstance(value, list):
         return []
-    return [code if code in KNOWN_REASONS else UNRECOGNIZED_REASON for code in value]
+    return [
+        code if isinstance(code, str) and code in KNOWN_REASONS else UNRECOGNIZED_REASON
+        for code in value
+    ]
 
 
 def optional_str(value: object) -> str | None:
@@ -137,15 +151,20 @@ def build_metrics(
     previous_week_tickets: int,
     window: WeekWindow,
     generated_at: datetime,
+    grace_days: int,
 ) -> WeeklyMetrics:
     tickets = in_window(tickets, "received_at", window)
     calls = in_window(calls, "created_at", window)
+    state = window.state(generated_at, grace_days)
     return WeeklyMetrics(
         week=WeekInfo(
             start=window.start,
             end=window.end,
             generated_at=generated_at,
-            is_complete=generated_at >= window.until,
+            state=state,
+            grace_days=grace_days,
+            closes_at=window.closes_at(grace_days),
+            is_complete=state == "complete",
         ),
         volume=volume_metrics(tickets, previous_week_tickets, window),
         top_issues=top_issues(tickets),
@@ -264,7 +283,8 @@ def model_cost(model: str, calls: pd.DataFrame) -> ModelCost:
     return ModelCost(
         model=model,
         calls=len(calls),
-        errors=int((calls["status"] != "ok").sum()),
+        errors=int((calls["status"] == "error").sum()),
+        timeouts=int((calls["status"] == "timeout").sum()),
         cost_usd=known_cost(calls),
         calls_without_cost=calls_without_cost(calls),
         latency_p50_ms=quantile(calls["latency_ms"], 0.5),

@@ -89,7 +89,7 @@ def start_report_scheduler(
         return None
 
     async def job(now: datetime) -> list[date]:
-        return await run_nightly_reports(pool, now)
+        return await run_nightly_reports(pool, now, grace_days=settings.report_grace_days)
 
     scheduler = WeeklyReportScheduler(job, hour_utc=settings.report_hour_utc)
     scheduler.start()

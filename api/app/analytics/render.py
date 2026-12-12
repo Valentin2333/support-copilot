@@ -1,6 +1,6 @@
 """Render the weekly metrics as markdown, for people (the dashboard and the CLI's --out)."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from app.analytics.models import CountShare, LLMMetrics, WeeklyMetrics
 
@@ -23,18 +23,32 @@ def render_markdown(metrics: WeeklyMetrics) -> str:
 def header(m: WeeklyMetrics) -> str:
     week = m.week
     last_day = week.end - timedelta(days=1)
-    state = (
-        "Final: generated after the week ended."
-        if week.is_complete
-        else "Partial: the week is not over, so these numbers will still change."
-    )
     return "\n".join(
         [
             f"# Weekly report: {week.start.isoformat()} to {last_day.isoformat()} (UTC)",
             "",
-            f"Generated {week.generated_at.strftime('%Y-%m-%d %H:%M')} UTC. {state}",
+            state_line(m),
         ]
     )
+
+
+def state_line(m: WeeklyMetrics) -> str:
+    week = m.week
+    at = timestamp(week.generated_at)
+    days = f"{week.grace_days}-day grace period"
+    if week.state == "complete":
+        return f"Closed after a {days}; decisions after {at} UTC are not included."
+    if week.state == "open":
+        return (
+            f"Snapshot at {at} UTC. The week is over but stays open until "
+            f"{timestamp(week.closes_at)} UTC (a {days}), so late emails and decisions "
+            "still change these numbers."
+        )
+    return f"Snapshot at {at} UTC. The week is not over yet; these numbers will change."
+
+
+def timestamp(moment: datetime) -> str:
+    return moment.strftime("%Y-%m-%d %H:%M")
 
 
 def volume_section(m: WeeklyMetrics) -> str:
@@ -125,9 +139,13 @@ def llm_table(llm: LLMMetrics) -> list[str]:
         f"{per_ticket_text(llm.cost_per_ticket_usd, llm.cost_per_ticket_is_lower_bound)} |",
     ]
     if llm.by_model:
-        lines += ["", "| Model | Calls | Errors | Cost | p50 latency |", "|---|---|---|---|---|"]
         lines += [
-            f"| {row.model} | {row.calls} | {row.errors} | "
+            "",
+            "| Model | Calls | Errors | Timeouts | Cost | p50 latency |",
+            "|---|---|---|---|---|---|",
+        ]
+        lines += [
+            f"| {row.model} | {row.calls} | {row.errors} | {row.timeouts} | "
             f"{cost_text(row.cost_usd, row.calls_without_cost)} | {ms(row.latency_p50_ms)} |"
             for row in llm.by_model
         ]

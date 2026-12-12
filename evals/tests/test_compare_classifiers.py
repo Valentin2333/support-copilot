@@ -12,13 +12,8 @@ from app.agent.schemas import TicketClassification
 from app.config import Settings
 from app.llm.chat import ChatMessage
 from evals import compare_classifiers
-from evals.compare_classifiers import (
-    MOCK_CLASSIFIER_TITLE,
-    CasePrediction,
-    llm_classifier,
-    main,
-    summarise,
-)
+from evals.classifier_report import MOCK_CLASSIFIER_TITLE, CasePrediction, cost
+from evals.compare_classifiers import llm_classifier, main, summarise
 from evals.dataset import EvalCase
 from evals.metering import Usage
 
@@ -203,4 +198,4 @@ def test_real_mode_cost_per_ticket_counts_unknown_costs_apart() -> None:
 
     unknown = summarise("main", Path("x.jsonl"), [prediction(unpriced)], True)
     assert unknown.llm.cost_per_ticket_usd is None
-    assert compare_classifiers.cost(unknown.llm) == "unknown (1 calls without a price)"
+    assert cost(unknown.llm) == "unknown (1 calls without a price)"

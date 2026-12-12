@@ -10,14 +10,26 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
-REPORT_VERSION = 1
+from app.analytics.weeks import WeekState
+
+# Bump when the shape of WeeklyMetrics changes. Stored reports of another version are
+# served with `outdated: true` and no metrics (their markdown still reads fine) until
+# they are regenerated: `python -m app.analytics.weekly_report --week <monday>`.
+REPORT_VERSION = 2
 
 
 class WeekInfo(BaseModel):
     start: date = Field(description="Monday, UTC.")
     end: date = Field(description="The next Monday (exclusive).")
-    generated_at: datetime
-    is_complete: bool = Field(description="Generated after the week ended: numbers are final.")
+    generated_at: datetime = Field(description="When the data was read: the snapshot time.")
+    state: WeekState = Field(
+        description="partial: the week is not over. open: over, but within the grace period, "
+        "so late emails and decisions still count. complete: closed after the grace period; "
+        "decisions after generated_at are not included."
+    )
+    grace_days: int
+    closes_at: datetime = Field(description="End of the week plus the grace period.")
+    is_complete: bool = Field(description="state == 'complete'.")
 
 
 class CountShare(BaseModel):
@@ -53,7 +65,8 @@ class TopIssues(BaseModel):
 
 
 class ApprovalMetrics(BaseModel):
-    """Same definitions as `/stats`, plus the p90 of the time to a person's decision."""
+    """Same counts and rates as `/stats`. The time to a person's decision is reported as
+    median and p90 (`/stats`: p50 and p95)."""
 
     auto_approved: int
     approved: int
@@ -80,9 +93,12 @@ class DeliveryMetrics(BaseModel):
 
 
 class ModelCost(BaseModel):
+    """Real calls only (unlike `/stats`, whose per-model list also has mock rows)."""
+
     model: str
     calls: int
-    errors: int
+    errors: int = Field(description="status 'error'.")
+    timeouts: int = Field(description="status 'timeout'.")
     cost_usd: float | None
     calls_without_cost: int
     latency_p50_ms: float | None
@@ -102,8 +118,8 @@ class LLMMetrics(BaseModel):
     prompt_tokens: int
     completion_tokens: int
     cost_usd: float | None = Field(
-        description="Sum of known costs; null when no call has one. A lower bound when "
-        "calls_without_cost > 0."
+        description="Sum of known costs; null when no call has one (`/stats` shows 0 there). "
+        "A lower bound when calls_without_cost > 0."
     )
     calls_without_cost: int = Field(description="Calls with tokens but no known price.")
     tickets_with_calls: int
@@ -144,8 +160,13 @@ class WeeklyReportSummary(BaseModel):
     week_start: date
     generated_at: datetime
     is_complete: bool
+    report_version: int
+    outdated: bool = Field(
+        description="Stored by another report version: metrics are not served until the "
+        "week is regenerated."
+    )
 
 
 class WeeklyReport(WeeklyReportSummary):
-    metrics: WeeklyMetrics
+    metrics: WeeklyMetrics | None = Field(description="Null when outdated.")
     markdown: str
