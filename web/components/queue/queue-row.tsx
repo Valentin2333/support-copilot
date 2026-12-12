@@ -58,7 +58,7 @@ export function QueueRow({
           if (event.key === "Enter") setFocusIntent("heading");
         }}
         className={cn(
-          "color-motion block border-line border-b border-l-2 px-4 py-3 focus-visible:-outline-offset-2",
+          "color-motion relative block border-line border-b border-l-2 px-4 py-3 focus-visible:-outline-offset-2",
           selected
             ? "border-l-accent bg-surface-selected"
             : "border-l-transparent hover:bg-surface-hover",
@@ -79,30 +79,49 @@ export function QueueRow({
         <span className="mt-0.5 block truncate text-small text-fg-secondary" title={ticket.subject}>
           {ticket.subject || "(no subject)"}
         </span>
-        <span className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-          {showStatus ? (
-            <Badge tone={status.tone} icon={status.icon}>
-              {ticketStatusLabel(ticket.status, ticket.decision_action)}
-            </Badge>
-          ) : null}
-          {isSecurityFlagged(ticket) ? <RiskTag kind="security" /> : null}
-          {isMoneyRelated(ticket) ? <RiskTag kind="money" /> : null}
-          {ticket.reply_status === "failed" ? (
-            <Badge tone="danger" icon="WarningCircle">
-              Send failed
-            </Badge>
-          ) : null}
-          {ticket.category ? (
-            <span className="text-caption text-fg-tertiary">{categoryLabel(ticket.category)}</span>
+        {/* Line 3 stays one line (DESIGN 14.8, D-46): badges, order number and confidence never
+            shrink; the category takes what is left, truncates first and hides rather than
+            showing a few letters. Badges wrap, whole, only if they alone are too wide. */}
+        <span data-testid="row-meta" className="mt-2 flex items-center gap-2">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
+            {showStatus ? (
+              <Badge tone={status.tone} icon={status.icon}>
+                {ticketStatusLabel(ticket.status, ticket.decision_action)}
+              </Badge>
+            ) : null}
+            {isSecurityFlagged(ticket) ? <RiskTag kind="security" /> : null}
+            {isMoneyRelated(ticket) ? <RiskTag kind="money" /> : null}
+            {ticket.reply_status === "failed" ? (
+              <Badge tone="danger" icon="WarningCircle">
+                Send failed
+              </Badge>
+            ) : null}
+          </span>
+          {ticket.order_number ? (
+            <span
+              data-testid="row-order"
+              className="shrink-0 font-mono text-caption text-fg-tertiary"
+            >
+              #{ticket.order_number}
+            </span>
           ) : null}
           {ticket.confidence !== null ? (
-            <span className="tabular text-caption text-fg-tertiary">
+            <span className="tabular shrink-0 text-caption text-fg-tertiary">
               {toPercent(ticket.confidence)}%
               {low ? <span className="text-attention-fg"> Low</span> : null}
             </span>
           ) : null}
-          {ticket.order_number ? (
-            <span className="font-mono text-caption text-fg-tertiary">#{ticket.order_number}</span>
+          {ticket.category ? (
+            <span className="category-fit min-w-0 flex-1" data-testid="row-category">
+              <span
+                aria-hidden="true"
+                title={categoryLabel(ticket.category)}
+                className="hidden truncate text-caption text-fg-tertiary category-fits:block"
+              >
+                {categoryLabel(ticket.category)}
+              </span>
+              <span className="sr-only">{categoryLabel(ticket.category)}</span>
+            </span>
           ) : null}
         </span>
       </Link>

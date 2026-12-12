@@ -254,6 +254,10 @@
 /* Key caps and key mentions: only on wide screens with a fine pointer (DESIGN 22.4, D-35). */
 @custom-variant keys (@media (min-width: 80rem) and (pointer: fine));
 
+/* Queue row category (DESIGN 14.8, D-46): shown only when at least about five characters and
+   the ellipsis fit (2.5rem, spacing step 10); otherwise hidden rather than cut to "R…". */
+@custom-variant category-fits (@container category (min-width: 2.5rem));
+
 /* Sign-in: vertically centered only when there is room (DESIGN 21.1). */
 @custom-variant tall (@media (min-height: 37.5rem));
 
@@ -270,6 +274,10 @@
 /* Main column plus a fixed aside (test email page at >= 1280 px). */
 @utility grid-cols-aside {
   grid-template-columns: minmax(0, 1fr) var(--size-aside);
+}
+
+@utility category-fit {
+  container: category / inline-size;
 }
 
 @utility top-app {

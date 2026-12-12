@@ -28,6 +28,7 @@ export function Notice({
   id,
   headingLevel = 2,
   tabIndex,
+  compact = false,
 }: {
   tone: Tone;
   title?: ReactNode;
@@ -39,8 +40,31 @@ export function Notice({
   id?: string;
   headingLevel?: 2 | 3 | null;
   tabIndex?: number;
+  /** One-line status in a narrow column (14.14 compact, D-45): no title, small text. */
+  compact?: boolean;
 }) {
   const t = TONE_CLASSES[tone];
+  if (compact) {
+    return (
+      <div
+        id={id}
+        tabIndex={tabIndex}
+        role={alert ? "alert" : undefined}
+        className={cn(
+          "flex items-start gap-2 rounded-md border px-3 py-1.5 text-small text-fg-secondary",
+          t.bg,
+          t.line,
+          className,
+        )}
+      >
+        {/* Icon box is one line high, so the icon centres on the first line of text. */}
+        <span className="flex h-(--text-small--line-height) shrink-0 items-center">
+          <StateIcon name={icon ?? DEFAULT_ICON[tone]} size={16} className={t.icon} />
+        </span>
+        <p className="min-w-0 flex-1 wrap-anywhere">{children}</p>
+      </div>
+    );
+  }
   const Heading = headingLevel === 3 ? "h3" : headingLevel === 2 ? "h2" : "p";
   return (
     <div

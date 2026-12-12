@@ -1,4 +1,5 @@
 import { ArrowSquareOut } from "@phosphor-icons/react/ssr";
+import { linkClasses } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { LocalTime } from "@/components/ui/local-time";
 import { Notice } from "@/components/ui/notice";
@@ -133,7 +134,7 @@ export function OrderSection({
                     href={shipment.tracking_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 rounded-xs text-fg-accent underline underline-offset-2"
+                    className={`${linkClasses} inline-flex items-center gap-1`}
                   >
                     Track the parcel
                     <ArrowSquareOut size={16} aria-hidden="true" />

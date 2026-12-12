@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { DownloadMarkdown, TicketsPerDay, TopIssues } from "@/components/reports/report-client";
 import { LoadError } from "@/components/states/load-error";
 import { Badge } from "@/components/ui/badge";
-import { ButtonLink, buttonClasses, linkClasses } from "@/components/ui/button";
+import { ButtonLink, buttonClasses, linkClasses, plainLinkClasses } from "@/components/ui/button";
 import { DataTable, NoData } from "@/components/ui/data-table";
 import { type Kpi, KpiStrip } from "@/components/ui/kpi-strip";
 import { LocalTime } from "@/components/ui/local-time";
@@ -48,7 +48,10 @@ const rate = (value: number | null, precise = false) =>
 
 function BackLink() {
   return (
-    <Link href="/reports" className={`${linkClasses} inline-flex items-center gap-1 text-small`}>
+    <Link
+      href="/reports"
+      className={`${plainLinkClasses} inline-flex items-center gap-1 text-small`}
+    >
       <ArrowLeft size={16} aria-hidden="true" />
       All reports
     </Link>

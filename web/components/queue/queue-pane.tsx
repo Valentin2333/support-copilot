@@ -218,6 +218,7 @@ function FilterControls({
   searchRef: React.RefObject<HTMLInputElement | null>;
 }) {
   const [text, setText] = useState(filters.q);
+  const wide = useMedia(WIDE);
   const latest = useRef(filters);
   latest.current = filters;
 
@@ -253,16 +254,19 @@ function FilterControls({
     </>
   );
 
-  // 768 to 1279 px: search and category side by side across the full-width queue. At 1280 px
-  // and up the queue is a narrow column, so they stack and each keeps its full label and value.
+  // Below 768 px the search label is visually hidden (icon + placeholder) and the category
+  // sits under "Filters". From 768 px both share one row with visible labels: search takes
+  // the room at 768 to 1279 px, and in the narrow queue column at 1280 px and up each takes
+  // half (DESIGN 15.2, D-45). There the visible label is "Search"; the accessible name stays
+  // "Search subject or email".
   return (
-    <div className="flex flex-col gap-2 md:flex-row md:items-end md:gap-3 xl:flex-col xl:items-stretch xl:gap-2">
-      <div className="min-w-0 flex-1">
+    <div className="flex flex-col gap-2 md:flex-row md:items-end md:gap-3 xl:gap-2">
+      <div className="min-w-0 flex-1 xl:basis-1/2">
         <label
           htmlFor="queue-search"
           className="sr-only md:not-sr-only md:mb-1.5 md:block md:font-medium md:text-body"
         >
-          Search subject or email
+          Search<span className="xl:sr-only"> subject or email</span>
         </label>
         <div className="relative">
           <MagnifyingGlass
@@ -276,7 +280,7 @@ function FilterControls({
             type="search"
             inputMode="search"
             autoComplete="off"
-            placeholder="Search subject or email"
+            placeholder={wide ? "Subject or email" : "Search subject or email"}
             maxLength={MAX_QUERY_CHARS}
             aria-keyshortcuts="/"
             value={text}
@@ -300,7 +304,7 @@ function FilterControls({
       </details>
       <div
         data-testid="queue-category-field"
-        className="hidden min-w-0 md:block md:basis-1/3 md:shrink-0 xl:basis-auto"
+        className="hidden min-w-0 md:block md:basis-1/3 md:shrink-0 xl:shrink xl:basis-1/2"
       >
         {categorySelect("queue-category")}
       </div>
@@ -413,24 +417,25 @@ function Orientation() {
   );
 }
 
-/** Failed or stuck replies (DESIGN 12.1, D-38): one line, linking to the All view. */
+/**
+ * Failed or stuck replies (DESIGN 12.1, D-38, D-45): one visible line in a compact notice. The
+ * rest of the sentence is read by screen readers only. In the All view there is no link.
+ */
 function DeliveryNotice({ pathname, filters }: { pathname: string; filters: QueueFilters }) {
   const { summary } = useQueue();
   if (!summary) return null;
   const count = summary.replies_failed + summary.replies_stuck;
   if (count === 0) return null;
+  const notSent = count === 1 ? "1 reply not sent." : `${formatNumber(count)} replies not sent.`;
   const showAll: QueueFilters = { view: "all", category: null, q: "" };
-  const alreadyShowingAll = filters.view === "all" && !filters.category && !filters.q;
   return (
-    <div data-testid="delivery-notice" className="border-line border-b px-4 py-2 md:py-4">
-      <Notice tone="danger" headingLevel={null} icon="WarningCircle">
-        {count === 1
-          ? "1 reply could not be sent."
-          : `${formatNumber(count)} replies could not be sent.`}{" "}
-        {count === 1 ? "Its ticket is" : "Their tickets are"} marked “Send failed” in the queue.
-        {alreadyShowingAll ? null : (
+    <div data-testid="delivery-notice" className="border-line border-b px-4 py-2">
+      <Notice tone="danger" icon="WarningCircle" compact>
+        {notSent}{" "}
+        {filters.view === "all" ? (
+          "Look for “Send failed”."
+        ) : (
           <>
-            {" "}
             <Link
               href={`${pathname}${filtersToQuery(showAll)}`}
               replace
@@ -439,6 +444,11 @@ function DeliveryNotice({ pathname, filters }: { pathname: string; filters: Queu
             >
               Show all tickets
             </Link>
+            <span className="sr-only">
+              {" "}
+              {count === 1 ? "Its ticket is" : "Their tickets are"} marked “Send failed” in the
+              queue.
+            </span>
           </>
         )}
       </Notice>

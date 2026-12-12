@@ -111,7 +111,16 @@ export function ButtonLink({
   );
 }
 
-/** Text link styling (DESIGN 14.4 "Link"). */
+/**
+ * Text links (DESIGN 15.3a, D-44): underlined at rest (1 px, 2 px offset) so they are never
+ * told apart by colour alone (WCAG 1.4.1); hover and keyboard focus thicken it to 2 px.
+ */
 export const linkClasses =
+  "color-motion rounded-xs text-fg-accent underline decoration-1 underline-offset-2 hover:decoration-2 focus-visible:decoration-2";
+
+/**
+ * The un-underlined variant, only where the container already says "navigation" and the link
+ * never sits in running text: back links that start with an ArrowLeft icon (15.3a).
+ */
+export const plainLinkClasses =
   "color-motion rounded-xs text-fg-accent underline-offset-2 hover:underline";
-export const proseLinkClasses = "rounded-xs text-fg-accent underline underline-offset-2";

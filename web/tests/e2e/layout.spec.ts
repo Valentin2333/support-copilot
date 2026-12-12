@@ -47,8 +47,8 @@ test.describe("layout at desktop widths", () => {
     await expect(page.getByRole("columnheader", { name: "Line total" })).toBeAttached();
   });
 
-  for (const width of [768, 1440]) {
-    test(`the inbox filters keep visible labels and values at ${width} px (M2)`, async ({
+  for (const width of [768, 1280, 1440]) {
+    test(`the inbox filters keep visible labels and readable values at ${width} px (M2, D-45)`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -56,7 +56,8 @@ test.describe("layout at desktop widths", () => {
       await page.waitForLoadState("networkidle");
 
       const search = page.getByLabel("Search subject or email");
-      await expect(page.locator('label[for="queue-search"]')).toBeVisible();
+      const searchLabel = page.locator('label[for="queue-search"]');
+      await expect(searchLabel).toBeVisible();
       await expect(search).toBeVisible();
 
       const category = page.locator("#queue-category");
@@ -65,11 +66,88 @@ test.describe("layout at desktop widths", () => {
       const box = await category.boundingBox();
       expect(box?.width ?? 0).toBeGreaterThanOrEqual(160);
 
+      if (width >= 1280) {
+        // One row in the queue column, visible label "Search", short placeholder.
+        const searchBox = await search.boundingBox();
+        expect(Math.abs((searchBox?.y ?? 0) - (box?.y ?? 1))).toBeLessThanOrEqual(1);
+        await expect(search).toHaveAttribute("placeholder", "Subject or email");
+        // Only "Search" shows; " subject or email" is visually hidden but stays in the name.
+        const hiddenPart = searchLabel.locator("span");
+        await expect(hiddenPart).toHaveText(" subject or email");
+        expect(
+          await hiddenPart.evaluate((span) => span.getBoundingClientRect().width),
+        ).toBeLessThanOrEqual(1);
+      }
+
       await category.selectOption("product_question");
       await expect(page).toHaveURL(/category=product_question/);
       await expect(category).toHaveValue("product_question");
+      // "Product question", the longest value, fits inside the select's text box.
+      const fits = await category.evaluate((select) => {
+        const element = select as HTMLSelectElement;
+        const style = getComputedStyle(element);
+        const context = document.createElement("canvas").getContext("2d");
+        if (!context) return false;
+        context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const text = context.measureText(element.selectedOptions[0]?.text ?? "").width;
+        const room =
+          element.clientWidth -
+          Number.parseFloat(style.paddingLeft) -
+          Number.parseFloat(style.paddingRight);
+        return text <= room;
+      });
+      expect(fits).toBe(true);
     });
   }
+
+  test("the first queue row stays high at 1440 px with both notices (N2, D-45)", async ({
+    page,
+  }) => {
+    await page.goto("/inbox");
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByTestId("orientation")).toBeVisible();
+    await expect(page.getByTestId("delivery-notice")).toBeVisible();
+    const firstRow = page.locator("[data-queue-row]").first();
+    await expect(firstRow).toBeVisible();
+    const top = (await firstRow.boundingBox())?.y ?? Number.POSITIVE_INFINITY;
+    process.stdout.write(
+      `first queue row top at 1440x900 with both notices: ${Math.round(top)} px\n`,
+    );
+    expect(top).toBeLessThanOrEqual(500);
+  });
+
+  test("queue row metadata stays on one line (N3, D-46)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/inbox?view=all");
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator("[data-queue-row]").first()).toBeVisible();
+    const problems = await page.locator('[data-testid="row-meta"]').evaluateAll((lines) =>
+      lines.flatMap((line) => {
+        const order = line.querySelector('[data-testid="row-order"]');
+        const badges = line.firstElementChild;
+        if (!order || !badges) return [];
+        const lineBox = line.getBoundingClientRect();
+        const orderBox = order.getBoundingClientRect();
+        const issues: string[] = [];
+        // The order number never drops to a line of its own: it sits beside the badges.
+        if (badges.children.length > 0 && orderBox.left < badges.getBoundingClientRect().right) {
+          issues.push("order number below the badges");
+        }
+        // When badges, order number and confidence fit, the line is one row high.
+        const fixed = [...badges.children, order, order.nextElementSibling].filter(
+          (element): element is Element =>
+            element !== null && element.getAttribute("data-testid") !== "row-category",
+        );
+        const gap = 8;
+        const needed =
+          fixed.reduce((sum, element) => sum + element.getBoundingClientRect().width, 0) +
+          gap * (fixed.length - 1);
+        if (needed <= lineBox.width && lineBox.height > 24) issues.push("wrapped although it fits");
+        return issues.map((issue) => `${issue}: ${line.textContent}`);
+      }),
+    );
+    expect(problems).toEqual([]);
+  });
 });
 
 test.describe("key hints (D-35)", () => {

@@ -192,11 +192,23 @@ test.describe("decisions", () => {
     // The inbox says replies failed and links to the All view, where rows are marked (D-38).
     await page.goto("/inbox");
     const failedNotice = page.getByTestId("delivery-notice");
+    // One visible line (D-45); the rest of the sentence is for screen readers.
+    await expect(failedNotice).toContainText(/\d+ repl(y|ies) not sent\. Show all tickets/);
     await expect(failedNotice).toContainText(
-      /could not be sent\. (Its ticket is|Their tickets are) marked “Send failed” in the queue\./,
+      /(Its ticket is|Their tickets are) marked “Send failed”/,
     );
-    await failedNotice.getByRole("link", { name: "Show all tickets" }).click();
+    const showAll = failedNotice.getByRole("link", { name: "Show all tickets" });
+    // Underlined at rest, not told apart by colour alone (D-44, WCAG 1.4.1).
+    expect(await showAll.evaluate((link) => getComputedStyle(link).textDecorationLine)).toContain(
+      "underline",
+    );
+    const box = await failedNotice.locator("> div").boundingBox();
+    expect(box?.height ?? 0).toBeLessThanOrEqual(34);
+    await showAll.click();
     await expect(page).toHaveURL(/view=all/);
+    // In the All view the notice has no link and says what to look for.
+    await expect(failedNotice).toContainText(/not sent\. Look for “Send failed”\./);
+    await expect(failedNotice.getByRole("link")).toHaveCount(0);
 
     await page.goto(`/tickets/${id}`);
     // Wait for hydration: a click on the server-rendered button before then does nothing.

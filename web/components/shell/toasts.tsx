@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { linkClasses } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { StateIcon } from "@/components/ui/state-icon";
 import { TONE_CLASSES } from "@/components/ui/tone";
@@ -92,10 +93,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
         {toast.action ? (
           <>
             {" "}
-            <Link
-              href={toast.action.href}
-              className="rounded-xs text-fg-accent underline underline-offset-2"
-            >
+            <Link href={toast.action.href} className={linkClasses}>
               {toast.action.label}
             </Link>
           </>
