@@ -9,7 +9,8 @@
 - **Round 2 result (commit `0904b79`):** 0 critical, 1 major, 1 minor, 1 optional (section 10).
 - **Round 3 result (commit `464f9a0`):** 0 critical, 0 major, 1 minor, 1 optional (section 11).
 - **Round 4 result (commit `9023d8d`):** 0 critical, 0 major, 0 minor, 2 optional (section 12).
-- **Milestone 9 result (commit `54d0f75`, branch `docs/release`):** 0 critical, 0 major, 2 minor, 2 optional (section 13). The only verdict line is at the end of the file.
+- **Milestone 9 result (commit `54d0f75`, branch `docs/release`):** 0 critical, 0 major, 2 minor, 2 optional (section 13).
+- **Milestone 9 round 2 result (commit `6d90519`):** 0 critical, 0 major, 0 minor, 1 optional; M9-1 to M9-4 fixed (section 14). The only verdict line is at the end of the file.
 
 DEGRADED: single-context (delegated run). Impeccable's critique normally runs its design review and its detector pass as two isolated sub-agents. I ran both in this one context because I am already a delegated sub-agent and a second agent would have changed the same shared database. To keep the design judgement independent of the detector, I wrote every finding from the browser before I read any detector output.
 
@@ -865,6 +866,117 @@ No critical or major issues remain:
 
 M9-1 and M9-2 are minor copy and fit issues for the architect; M9-3 and M9-4 are optional. The coming D-51 `web/` commit needs its own confirmation round before this approval can cover it.
 
-Reviewed commit: 54d0f75a106edad890cb37ae9416e43c859c6d8a
+Milestone 9 reviewed commit `54d0f75a106edad890cb37ae9416e43c859c6d8a`; milestone 9 verdict: approved for that commit (superseded by section 14, because `web/` changed afterwards).
+
+---
+
+## 14. Milestone 9, round 2: confirmation of D-51 and D-52
+
+- **Commit reviewed:** `6d90519`, the last `web/` change on `docs/release`.
+- **Changes since `54d0f75`:**
+  - `4c4f523` (D-51): an attention-tone warning banner when web `DEMO_MODE` is on but the API does not confirm demo mode, and budget failures recognised by `failure_reason`.
+  - `c702961` (D-52, which answers M9-1 to M9-4).
+  - `6d90519`: end-to-end tests only.
+  - API changes `327f5a7` and `846a4d0`.
+- **Setup:** as in section 13, with a production build at `6d90519`. A new scratch database (`copilot_review2`: migrations, ingest, `seed_demo --extra 20`, and a weekly report for 2026-12-07) was dropped afterwards; the dev database was not used. There were two stacks:
+  1. **Mismatch:** the API in normal mock mode, one web server with `DEMO_MODE=true` and the placeholder password `sample-demo-password`, and a second web server without it.
+  2. **Demo with the budget reached:** API `DEMO_MODE=true`, `LLM_MOCK=false`, `LLM_DAILY_BUDGET_USD=0` and a fake key, so the budget refused every call and no model was called.
+- **Impeccable:** Operate mode; `audit`, `adapt` and `harden`, with `craft-floor.md` as the bar. DEGRADED single-context run, as before.
+
+### 14.1 Results
+
+**Unconfirmed-demo warning banner (D-51), at 375, 768, 1280 and 1440:**
+- **Copy:** "Demo mode is not confirmed by the API, so approved replies to email tickets may be sent to customers." from 768 px up, and "Demo not confirmed: replies may be emailed." below 768 px. `data-tone="attention"`.
+- **Colours:** background `attention-bg` rgb(253, 245, 227), text `attention-fg` rgb(122, 78, 5), border `attention-line`.
+- **Contrast:** text 6.63:1 (AA); the 16 px Warning icon 4.61:1 (needs 3:1).
+- **Icon:** `aria-hidden`, 8 px from the text. The banner is still a plain region, not a live region.
+- **Height:** 32 px at every width; the long sentence now fits one line at 768.
+- **No page scroll at 1280 and 1440:** on the inbox and on a money ticket, the page height equals the viewport (800/800, 900/900), the wheel test left `scrollY` at 0, and the decision bar ends exactly at the viewport bottom.
+- **200% text at 1280:** the banner grows to 97 px, `--banner-height` follows, and the page still does not scroll.
+- **Forced colours (emulated):** the background turns white and the text black; the icon keeps its amber token colour (the same as R4-1, still visible).
+- **Sign-in on this deployment:** still no password. The server logged exactly one warning naming the cause, with no password in the log.
+
+**Queue budget notice (D-52, answers M9-1):**
+- Visible text "Daily AI budget used up until 00:00 UTC.", with a no-break space between the time and "UTC". The screen-reader continuation is " New tickets fail until then; failed tickets can be reprocessed after that."
+- The notice box is 32 px high, one line, at 320, 375, 768, 1280 and 1440, so it meets the target height of the compact variant (14.14). The time no longer splits.
+- With the demo banner and the budget notice both shown, the page height equals the viewport at 1280 and 1440, and `scrollY` stays 0.
+
+**Approval-rate wording (D-52, answers M9-2):**
+- **Stats KPI caption:** "approved or auto-approved, of decided tickets".
+- **Stats chart summary:** "Share of each day's decided tickets that were approved or auto-approved, per day (UTC)."
+- **Weekly report** (week of 7 Dec 2026): the same KPI caption.
+- "replies sent" and "reply was sent" appear nowhere on either page.
+- Checked at 1440 and 375.
+
+**Money dialog (D-52, answers M9-3):**
+- Demo mode, n8n ticket, at 1440 and 375: the line "Demo: nothing is emailed." and the button "Approve".
+- Test-form ticket: "Test ticket: nothing is emailed."
+- Email ticket in normal mode: no extra line, button "Approve and send", as before.
+
+**Citation source path (D-52, answers M9-4):**
+- "Shipping and delivery › Tracking your order" at 1440 and 375, with one separator and no repeated document title.
+
+### 14.2 axe (round 2)
+
+17 scans, **0 violations of any impact**:
+
+| Screen | Widths |
+|---|---|
+| Mismatch inbox | 375, 1280, 1440 |
+| Mismatch ticket | 1280, 1440 |
+| Stats | 375, 1440 |
+| Weekly report | 375, 1440 |
+| Money dialog, test ticket | 1440 |
+| Citations | 375, 1440 |
+| Budget inbox with the demo banner | 375, 1280, 1440 |
+| Money dialog, demo | 375, 1440 |
+
+Results: `axe-m9r2-a.json` (12 scans) and `axe-m9r2-b.json` (5 scans) in the session scratchpad.
+
+### 14.3 Findings
+
+No critical, major or minor findings. M9-1 to M9-4 are fixed.
+
+| ID | Severity | Screen, viewport | Finding | Fix |
+|---|---|---|---|---|
+| M9R2-1 | Optional | Unconfirmed-demo banner, 200% text at 1280 | When the long sentence wraps to three lines, the icon centres on the text block instead of the first line. | `items-start` on the banner, and nudge the icon down to align with the first line's cap height. |
+
+R4-1 (icon colour in forced colours) now also applies to the warning banner icon; it is still optional.
+
+### 14.4 Screenshots (round 2)
+
+25 new files in `docs/screenshots/after/`, prefixed `m9-r2-`:
+
+- **Unconfirmed-demo banner:**
+  - `m9-r2-mismatch-inbox-{375,768,1280,1440}`, `m9-r2-mismatch-ticket-{1280,1440}`;
+  - `m9-r2-mismatch-banner-{375,1440}-zoom2x`, `m9-r2-mismatch-banner-forced-colors-1440-zoom2x`.
+- **Budget notice:** `m9-r2-budget-inbox-demo-{320,375,768,1280,1440}`, `m9-r2-budget-notice-{375,1280}-zoom2x`.
+- **Approval-rate wording:** `m9-r2-stats-{375,1440}`, `m9-r2-report-week-{375,1440}`.
+- **Money dialog:** `m9-r2-money-dialog-demo-{375,1440}`, `m9-r2-money-dialog-test-1440`.
+- **Citations:** `m9-r2-citations-{375,1440}`.
+
+The folder is now about 23.2 MB.
+
+### 14.5 Not tested, and limits
+
+- Same limits as before: no real screen reader, no physical touch device, Chromium only, forced colours emulated.
+- Not re-run, because only test files changed or no visual change was expected:
+  - the screens outside the list above;
+  - the `failure_reason` change (the budget-failed ticket notice was checked in section 13 and the rule now only narrows);
+  - `server-only` and the per-cause warning log.
+- **API changes:**
+  - `327f5a7` (spend fields null in mock mode): no budget UI appeared in the mock-mode run, as required.
+  - `846a4d0`: the reworded API caption was read only through the weekly report page.
+
+### 14.6 Verdict
+
+D-51 and D-52 are built as specified, and they fix M9-1 to M9-4:
+- the unconfirmed-demo warning reads clearly at every width, passes AA contrast and never causes page scroll;
+- the queue budget notice is one line;
+- axe is clean on all 17 scans.
+
+No critical or major issues remain.
+
+Reviewed commit: 6d9051990b16ffce5b9c0c360545a48d61825d16
 
 Verdict: APPROVED
