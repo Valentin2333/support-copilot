@@ -554,7 +554,8 @@ export function TicketWorkspace({
             onConfirm={({ note, promiseChecked }) =>
               void submit({
                 action: editing ? "edit" : "approve",
-                note: [editing ? editNote : "", note].filter((part) => part.trim()).join("\n\n"),
+                // One decision, one note (D-29): the dialog passes the editor's note when editing.
+                note,
                 moneyConfirmed: true,
                 promiseChecked,
                 inDialog: true,
@@ -564,6 +565,7 @@ export function TicketWorkspace({
             reasons={ticket.approval_reasons}
             order={order}
             edited={editing}
+            editorNote={editNote}
             testTicket={testTicket}
             thresholdPercent={thresholdPercent}
             error={dialog === "money" ? dialogError : null}

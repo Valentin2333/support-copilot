@@ -64,7 +64,9 @@ export function QuickApproveDialog({
 /**
  * The money dialog: every money reason, the order's money facts, an explicit instruction,
  * and, when the draft promises money, a required checkbox. Initial focus is the title, so
- * Enter never confirms by accident.
+ * Enter never confirms by accident. One decision has one note (D-29): approving the draft
+ * as is takes the note here; an edited reply already has its note in the editor, which is
+ * shown read-only and is the only note sent.
  */
 export function MoneyApproveDialog({
   open,
@@ -74,6 +76,7 @@ export function MoneyApproveDialog({
   reasons,
   order,
   edited,
+  editorNote = "",
   testTicket,
   thresholdPercent,
   error,
@@ -85,6 +88,8 @@ export function MoneyApproveDialog({
   reasons: ApprovalReason[];
   order: OrderSnapshot | null;
   edited: boolean;
+  /** The note typed in the reply editor; shown read-only when `edited`. */
+  editorNote?: string;
   testTicket: boolean;
   thresholdPercent: number;
   error: string | null;
@@ -104,7 +109,7 @@ export function MoneyApproveDialog({
       setAttempted(true);
       return;
     }
-    onConfirm({ note, promiseChecked: checked });
+    onConfirm({ note: edited ? editorNote : note, promiseChecked: checked });
   }
 
   return (
@@ -116,7 +121,7 @@ export function MoneyApproveDialog({
       }}
       size="md"
       title="Approve a reply that involves money?"
-      dirty={checked || note.length > 0}
+      dirty={checked || (!edited && note.length > 0)}
       testId="money-approve-dialog"
       onSubmitShortcut={confirm}
       footer={
@@ -170,18 +175,26 @@ export function MoneyApproveDialog({
           </label>
         </div>
       ) : null}
-      <Field id="money-note" label="Note for the record" optional>
-        {(describedBy) => (
-          <TextArea
-            id="money-note"
-            rows={2}
-            maxLength={2000}
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            aria-describedby={describedBy}
-          />
-        )}
-      </Field>
+      {edited ? (
+        editorNote.trim() ? (
+          <p className="plain-text text-body text-fg-secondary" data-testid="money-editor-note">
+            Your note: {editorNote.trim()}
+          </p>
+        ) : null
+      ) : (
+        <Field id="money-note" label="Note for the record" optional>
+          {(describedBy) => (
+            <TextArea
+              id="money-note"
+              rows={2}
+              maxLength={2000}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              aria-describedby={describedBy}
+            />
+          )}
+        </Field>
+      )}
       {error ? (
         <Notice tone="danger" headingLevel={null} alert>
           {error}

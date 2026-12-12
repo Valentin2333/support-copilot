@@ -56,8 +56,19 @@ test.describe("stats and reports", () => {
   });
 
   test("unknown pages and tickets", async ({ page }) => {
-    await page.goto("/tickets/00000000-0000-4000-8000-000000000000");
+    const missing = "/tickets/00000000-0000-4000-8000-000000000000";
+    await page.goto(missing);
     await expect(page.getByText("There is no ticket with this id.")).toBeVisible();
+    // D-30: rendered in place, so the title must say what the page shows.
+    await expect(page).toHaveTitle("Ticket not found · Support Copilot");
+
+    // After a client navigation (here: Back from the inbox), focus lands on the h1.
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("link", { name: "Back to inbox" }).click();
+    await expect(page).toHaveURL(/\/inbox/);
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(missing));
+    await expect(page.getByRole("heading", { level: 1, name: "Ticket not found" })).toBeFocused();
     await page.goto("/no-such-page");
     await expect(page.getByText("This page doesn't exist.")).toBeVisible();
   });

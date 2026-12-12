@@ -16,7 +16,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
   if (!UUID_SHAPE.test(id)) return { title: "Ticket not found" };
   const result = await getTicket(id);
-  if (!result.ok) return { title: "Ticket" };
+  // D-30: the not-found content renders in place (HTTP 200), so the title must say so.
+  if (!result.ok)
+    return { title: result.error.kind === "not_found" ? "Ticket not found" : "Ticket" };
   return { title: `${result.data.subject || "(no subject)"} · Ticket` };
 }
 

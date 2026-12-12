@@ -104,6 +104,30 @@ test.describe("decisions", () => {
     expect(decided.decided_by).toBe(OPERATOR);
   });
 
+  test("an edited money reply sends the editor's note only (one note per decision)", async ({
+    page,
+  }) => {
+    const { id } = await needsApproval(EMAILS.refund, "money-edit");
+    await openTicket(page, id);
+    await page.getByRole("button", { name: "Edit reply" }).click();
+    await page
+      .getByRole("textbox", { name: /Reply/ })
+      .fill("Hi Aoife,\n\nSorry about the mug. We will look at a refund for it.\n\nBest,\nDana");
+    await page.locator("#reply-note").fill("Photo checked; one mug.");
+    await page.getByRole("button", { name: "Review and send…" }).click();
+
+    const dialog = page.getByTestId("money-approve-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("Your note: Photo checked; one mug.")).toBeVisible();
+    await expect(dialog.getByRole("textbox")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Send edited reply" }).click();
+
+    await expectDecided(page, /Approved with edits/);
+    const decided = await getTicket(id);
+    expect(decided.decision_action).toBe("edit");
+    expect(decided.decision_note).toBe("Photo checked; one mug.");
+  });
+
   test("edit and send", async ({ page }) => {
     const { id } = await needsApproval(EMAILS.unknownOrder, "edit");
     await openTicket(page, id);
