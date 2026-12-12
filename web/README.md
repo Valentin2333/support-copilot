@@ -58,7 +58,7 @@ The Playwright suite runs against a real API and database, so it covers the BFF,
 4. Start the dashboard from `web/` in a shell with the same variables: `pnpm dev`.
 5. Install the browser once (`pnpm exec playwright install chromium`) and run `pnpm e2e`.
 
-The tests need `WEBHOOK_SECRET` and `OUTBOX_SECRET` only to play n8n's part: they create an email-workflow ticket, approve it in the browser, claim it from the outbox and report a failed send, then retry it in the browser. One test marks a ticket's draft as promising money directly in the database container (`docker exec support-copilot-db-1 psql …`; set `E2E_DB_CONTAINER` if yours has another name), because mock-mode drafts never do and the required checkbox would otherwise go untested.
+The tests need `WEBHOOK_SECRET` and `OUTBOX_SECRET` only to play n8n's part: they create an email-workflow ticket, approve it in the browser, claim it from the outbox and report a failed send, then retry it in the browser. One test marks a ticket's draft as promising money directly in the database container (`docker exec support-copilot-db-1 psql …`; set `E2E_DB_CONTAINER` and `E2E_DB_NAME` if yours differ), because mock-mode drafts never do and the required checkbox would otherwise go untested.
 
 Only failed sign-ins count toward the sign-in limit, so repeated full runs do not trip it.
 
