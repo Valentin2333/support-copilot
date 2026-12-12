@@ -174,7 +174,11 @@ class Ticket(TicketSummary):
         "'sending' is allowed 15 minutes after this."
     )
     reply_sent_at: datetime | None
-    reply_error: str | None = Field(description="The sender's short error when 'failed'.")
+    reply_error: str | None = Field(
+        description="Why the reply was not sent: the sender's short error when 'failed', or, "
+        "with reply_status 'none' on an approved email ticket, the API's reason (today only "
+        "demo mode: 'not emailed: ...')."
+    )
     reply_retried_by: str | None = Field(
         default=None, description="The operator who last put the reply back in the queue."
     )

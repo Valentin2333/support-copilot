@@ -35,13 +35,16 @@ class LLMBudget(BaseModel):
     applies: bool = Field(description="False in mock mode: mock calls cost nothing.")
     spent_today_usd: float | None = Field(
         description="Real calls since 00:00 UTC: known costs plus an estimate for calls "
-        "without a known price. Null when the database could not be read."
+        "without a known price. Null in mock mode (not read) or when the database could "
+        "not be read."
     )
     unpriced_calls_today: int | None = Field(
-        description="Calls counted at the estimate because their price is unknown."
+        description="Calls counted at the estimate because their price is unknown. Null "
+        "when spent_today_usd is."
     )
     reached: bool | None = Field(
-        description="True: real LLM calls are refused until resets_at. Null when unknown."
+        description="True: real LLM calls are refused until resets_at. Always false in mock "
+        "mode; null when the database could not be read."
     )
     resets_at: datetime = Field(description="The next 00:00 UTC.")
 
@@ -74,8 +77,16 @@ async def dashboard_config(request: Request) -> DashboardConfig:
         test_form_max_per_day=settings.test_form_max_per_day,
         demo_mode=settings.demo_mode,
         demo_reset_at=reset_at,
-        llm_budget=llm_budget(settings, await read_spend(request.app.state.pool), now),
+        llm_budget=llm_budget(settings, await spend_if_metered(request, settings), now),
     )
+
+
+async def spend_if_metered(request: Request, settings: Settings) -> DailySpend | None:
+    """Today's spend in real mode. Mock mode spends nothing, so it does not query: the
+    dashboard polls this endpoint, and a demo deployment's sign-in page loads it too."""
+    if settings.llm_mock:
+        return None
+    return await read_spend(request.app.state.pool)
 
 
 async def read_spend(pool: AsyncConnectionPool) -> DailySpend | None:

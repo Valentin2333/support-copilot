@@ -103,4 +103,4 @@ SELECT id, customer_email, reply_status, decided_at FROM tickets
 WHERE reply_status IN ('pending', 'sending') ORDER BY decided_at;
 ```
 
-Set any that must not go out to `none` first (`UPDATE tickets SET reply_status = 'none', reply_claim_id = NULL, reply_claimed_at = NULL WHERE id = '...'`).
+Set any that must not go out to `none` first (`UPDATE tickets SET reply_status = 'none', reply_claim_id = NULL, reply_claimed_at = NULL, reply_error = NULL WHERE id = '...'`).

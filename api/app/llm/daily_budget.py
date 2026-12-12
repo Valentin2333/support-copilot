@@ -37,8 +37,8 @@ is spent after the budget is reached comes from:
 - rows that are never written: logging is best-effort (`record_call` swallows errors), so a
   call made while the database rejects inserts is not counted at all.
 
-Each of these adds at most one attempt per call involved, so with the default model the
-overshoot is normally cents; it is unbounded only in the last case, which needs the
+The first three each add at most one attempt per call involved, so with the default model
+the overshoot is normally cents. The last is unbounded in principle, but needs the
 database to refuse inserts while still answering the spend query. Serialising every call
 behind a lock would make it exact, at the price of running one LLM call at a time.
 

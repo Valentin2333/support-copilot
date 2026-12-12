@@ -93,9 +93,20 @@ The route guard test from ADR 0007 keeps this true for new routes. One gap remai
 
 ## Consequences
 
-- The banner and other dashboard copy may now say that no email is sent and when the data resets (D-48 allowed this "once enforced"); the dashboard can read `demo_mode`, `demo_reset_at` and `llm_budget` from `GET /dashboard/config`. That copy change is a frontend decision for the UI/UX architect and goes through the design review; this milestone changes no UI.
-- `DEMO_MODE` must be set on both the API and the dashboard. docker-compose passes one variable to both; a deployment that sets them separately must keep them equal. With the API in demo mode and the dashboard not, nothing is emailed but the banner is missing; the other way round, the banner shows but the API would still send.
+- The dashboard reads `demo_mode`, `demo_reset_at` and `llm_budget` from `GET /dashboard/config`. The UI changes that follow from them are design decisions (DESIGN.md D-49, D-50) and went through the design review; see the update below.
+- `DEMO_MODE` must be set on both the API and the dashboard. docker-compose passes one variable to both; a deployment that sets them separately must keep them equal. The dashboard's own flag only turns the banner on; what the copy promises comes from the API's `demo_mode` (update below). With the API in demo mode and the dashboard not, nothing is emailed and the ticket copy says so, but there is no banner and no demo sign-in notice. The other way round, the API would still send, so the banner keeps D-48's copy (no promise about email) and the sign-in page withholds the demo password.
 - Turning `DEMO_MODE` on in a database with real customer tickets deletes them at the next reset hour. It is meant for a dedicated demo database only; the runbook says so.
 - Test-form runs now outlive their ticket (migration 0008). Tests that need empty caps delete `test_form_runs` as well as `tickets`.
-- The budget adds one indexed aggregate query on `llm_calls` per real LLM attempt. Mock mode does not query.
+- The budget adds one indexed aggregate query on `llm_calls` per real LLM attempt. Mock mode does not query, neither before calls nor in `GET /dashboard/config` (which the dashboard polls): there `spent_today_usd` and `unpriced_calls_today` are null and `reached` is false.
 - Known limits: the budget is a soft limit (above); it counts only logged calls, and the eval suite and ingest are outside it by an explicit opt-out; a reset that times out half-way through the seed leaves the demo with fewer tickets until the next reset or a manual run.
+
+## Update (later in milestone 9): the dashboard follows the API
+
+The first Consequences bullet originally said this milestone changes no UI. It did, through the design process (DESIGN.md D-49 and D-50, with a design review), and every change reads the API's `GET /dashboard/config` rather than the web server's own flag:
+
+- The demo banner's copy: with the API in demo mode it says replies are never emailed and when the data resets (`demo_reset_at`); otherwise it keeps D-48's copy.
+- Demo approval and delivery copy: approving does not claim to send, and an approved email ticket shows that it was not emailed, with the API's reason (`reply_error`).
+- Daily budget notices: a ticket that failed on the budget, the queue and the test-email page say the budget is reached and when it resets; the Stats page shows today's spend against the budget (only when `applies` is true, so never in mock mode).
+- The demo password on the sign-in page is withheld unless the API confirms `demo_mode = true` (D-50). If the API says otherwise or cannot be read, the sign-in page shows no demo notice, and the web server logs a warning so the operator learns why.
+
+The exact copy and layout are in DESIGN.md (D-49, D-50), not here.

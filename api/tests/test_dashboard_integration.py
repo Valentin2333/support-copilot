@@ -495,8 +495,8 @@ def test_the_dashboard_config_shows_safe_settings(empty_database: str) -> None:
         "llm_budget": {
             "daily_budget_usd": 1.0,
             "applies": False,
-            "spent_today_usd": 0.0,
-            "unpriced_calls_today": 0,
+            "spent_today_usd": None,  # mock mode does not read the spend
+            "unpriced_calls_today": None,
             "reached": False,
         },
     }
