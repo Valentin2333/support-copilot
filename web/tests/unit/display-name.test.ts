@@ -85,6 +85,12 @@ describe("safeNextPath", () => {
     // Dot segments resolve on this site, never off it.
     ["/../../evil.example", "/evil.example"],
     ["/x/../sign-in", "/inbox"],
+    // Dot segments that collapse into "//": checked again after normalising.
+    ["/.//evil.com", "/inbox"],
+    ["/x/..//evil.com", "/inbox"],
+    ["/%2e//evil.com", "/inbox"],
+    ["/%2e%2e//evil.com", "/inbox"],
+    ["/x/%2E%2E//evil.com", "/inbox"],
     [`/${"a".repeat(2000)}`, "/inbox"],
   ])("%j becomes %s", (input, expected) => {
     expect(safeNextPath(input)).toBe(expected);

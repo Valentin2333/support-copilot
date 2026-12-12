@@ -47,6 +47,22 @@ test.describe("sign-in", () => {
     await expect(page).toHaveURL(/\/sign-in/);
   });
 
+  test("the sign-in page clears reply drafts left in the tab", async ({ page }) => {
+    await page.goto("/sign-in");
+    await page.evaluate(() => {
+      window.sessionStorage.setItem("support-copilot:reply-draft:abc", "Unsent edit");
+      window.sessionStorage.setItem("unrelated", "kept");
+    });
+    await page.reload();
+    await page.waitForLoadState("networkidle");
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.sessionStorage.getItem("support-copilot:reply-draft:abc")),
+      )
+      .toBeNull();
+    expect(await page.evaluate(() => window.sessionStorage.getItem("unrelated"))).toBe("kept");
+  });
+
   test("API routes answer 401 without a session", async ({ request }) => {
     const response = await request.get("/api/tickets");
     expect(response.status()).toBe(401);

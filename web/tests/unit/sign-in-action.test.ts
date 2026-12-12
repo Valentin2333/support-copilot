@@ -54,6 +54,10 @@ describe("signIn", () => {
     ["//evil.example", "/inbox"],
     ["/\t/evil.example", "/inbox"],
     ["/sign-in", "/inbox"],
+    ["/.//evil.com", "/inbox"],
+    ["/x/..//evil.com", "/inbox"],
+    ["/%2e//evil.com", "/inbox"],
+    ["/%2e%2e//evil.com", "/inbox"],
   ])("never redirects off the site (next=%j)", async (next, expected) => {
     await expect(signIn(EMPTY, form({ name: "Dana", password: PASSWORD, next }))).rejects.toThrow(
       `REDIRECT ${expected}`,

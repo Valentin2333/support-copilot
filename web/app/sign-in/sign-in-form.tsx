@@ -7,6 +7,7 @@ import { Field, TextInput } from "@/components/ui/fields";
 import { Notice } from "@/components/ui/notice";
 import { Tooltip } from "@/components/ui/tooltip";
 import { MAX_NAME_CHARS } from "@/lib/display-name";
+import { clearReplyDraftsInThisTab } from "@/lib/reply-drafts";
 import { type SignInState, signIn } from "./actions";
 
 const INITIAL: SignInState = { name: "", errors: {} };
@@ -16,6 +17,10 @@ export function SignInForm({ next }: { next: string }) {
   const [showPassword, setShowPassword] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
+
+  // A session may have ended with an unsent reply edit in this tab: it is not for the next
+  // person who signs in here.
+  useEffect(() => clearReplyDraftsInThisTab(), []);
 
   // After a failed attempt, focus the first field with an error (DESIGN 15.3, 21.1).
   useEffect(() => {

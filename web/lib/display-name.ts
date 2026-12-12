@@ -121,9 +121,13 @@ export function safeNextPath(next: string | null | undefined): string {
     return DEFAULT_NEXT;
   }
   if (url.origin !== SAME_SITE) return DEFAULT_NEXT;
+  // Dot segments are resolved now ("/.//evil" and "/%2e//evil" become "//evil"), so the
+  // result is checked again: a browser would read "//evil" as another site.
   const { pathname } = url;
+  const result = `${pathname}${url.search}${url.hash}`;
+  if (result.startsWith("//") || UNSAFE_NEXT_CHARS.test(result)) return DEFAULT_NEXT;
   if (pathname.startsWith("/sign-in") || pathname === "/api" || pathname.startsWith("/api/")) {
     return DEFAULT_NEXT;
   }
-  return `${pathname}${url.search}${url.hash}`;
+  return result;
 }
