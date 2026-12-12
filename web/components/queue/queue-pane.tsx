@@ -20,6 +20,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { Notice } from "@/components/ui/notice";
 import { SkeletonBlock, SkeletonRegion } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
+import { queueBudgetCopy } from "@/lib/budget-copy";
 import { loadErrorCopy } from "@/lib/error-copy";
 import { formatNumber } from "@/lib/format";
 import { CATEGORY_LABEL } from "@/lib/labels";
@@ -137,6 +138,7 @@ export function QueuePane({ onTicketRoute }: { onTicketRoute: boolean }) {
       </div>
 
       <div className="flex-1">
+        <BudgetNotice />
         <Orientation />
         <DeliveryNotice pathname={pathname} filters={filters} />
         {queue.newCount > 0 ? (
@@ -413,6 +415,25 @@ function Orientation() {
           {ORIENTATION_STEPS}
         </Notice>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The daily LLM budget is used up (DESIGN 20.3, D-49): a compact attention notice, one visible
+ * line, the rest for screen readers. Not shown in mock mode or when the state is unknown.
+ */
+function BudgetNotice() {
+  const { summary } = useQueue();
+  const until = summary?.budget_reached_until;
+  if (!until) return null;
+  const copy = queueBudgetCopy(until);
+  return (
+    <div data-testid="budget-notice" className="border-line border-b px-4 py-2">
+      <Notice tone="attention" compact>
+        {copy.visible}
+        <span className="sr-only">{copy.hidden}</span>
+      </Notice>
     </div>
   );
 }

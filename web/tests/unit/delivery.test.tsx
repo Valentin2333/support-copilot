@@ -19,9 +19,15 @@ const base: DeliveryFacts = {
   reply_error: null,
 };
 
-function render(facts: Partial<DeliveryFacts>) {
+function render(facts: Partial<DeliveryFacts>, demoMode = false) {
   return renderToStaticMarkup(
-    <DeliverySection facts={{ ...base, ...facts }} now={NOW} onRetry={() => {}} retrying={false} />,
+    <DeliverySection
+      facts={{ ...base, ...facts }}
+      now={NOW}
+      onRetry={() => {}}
+      retrying={false}
+      demoMode={demoMode}
+    />,
   );
 }
 
@@ -78,5 +84,52 @@ describe("reply delivery states", () => {
       reply_retried_at: "2026-12-12T11:30:00Z",
     });
     expect(html).toContain("Retried by Dana");
+  });
+});
+
+// D-49: the API records an approved email reply it did not send (demo mode) as reply_status
+// "none" with the reason in reply_error.
+describe("not emailed (16.2, D-49)", () => {
+  const demoNotSent = {
+    status: "approved" as const,
+    reply_status: "none" as const,
+    reply_error: "not emailed: the API runs in demo mode (DEMO_MODE), which sends no replies",
+  };
+
+  it("demo mode: neutral Not emailed with the demo sentence and no retry", () => {
+    const html = render(demoNotSent, true);
+    expect(html).toContain("Not emailed");
+    expect(html).toContain("Not emailed: this public demo never sends replies.");
+    expect(html).not.toContain("Retry sending");
+    expect(html).not.toContain("the API runs in demo mode");
+  });
+
+  it("auto-approved too", () => {
+    expect(render({ ...demoNotSent, status: "auto_approved" }, true)).toContain(
+      "this public demo never sends replies.",
+    );
+  });
+
+  it("outside demo mode: the API's reason, without a doubled prefix, and no retry", () => {
+    const html = render(demoNotSent, false);
+    expect(html).toContain(
+      "Not emailed: the API runs in demo mode (DEMO_MODE), which sends no replies.",
+    );
+    expect(html).not.toMatch(/Not emailed: not emailed/i);
+    expect(html).not.toContain("Retry sending");
+  });
+
+  it("awaiting approval in demo mode says the demo never emails", () => {
+    const facts = { status: "awaiting_approval" as const, reply_status: "none" as const };
+    expect(render(facts, true)).toContain("Demo: replies are never emailed, even after approval.");
+    expect(render(facts, false)).toContain("Nothing is sent until a person approves the draft.");
+  });
+
+  it("test, rejected and failed tickets keep their copy in demo mode", () => {
+    expect(render({ source: "test_form" }, true)).toContain(
+      "Test ticket: replies are never emailed.",
+    );
+    expect(render({ status: "rejected" }, true)).toContain("No reply was sent.");
+    expect(render({ status: "failed" }, true)).toContain("Nothing was sent: processing failed.");
   });
 });

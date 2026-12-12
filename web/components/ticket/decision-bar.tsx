@@ -4,6 +4,7 @@ import { PencilSimple, XCircle } from "@phosphor-icons/react/ssr";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
+import { decisionBarCopy, type SendMode } from "@/lib/demo-copy";
 
 /**
  * The sticky decision bar (DESIGN 14.7), only on tickets awaiting approval. Its height is
@@ -12,7 +13,7 @@ import { Kbd } from "@/components/ui/kbd";
 export function DecisionBar({
   editing,
   money,
-  testTicket,
+  mode,
   busy,
   onPrimary,
   onEdit,
@@ -21,7 +22,8 @@ export function DecisionBar({
 }: {
   editing: boolean;
   money: boolean;
-  testTicket: boolean;
+  /** Where an approved reply goes; test and demo replies are never emailed (D-49). */
+  mode: SendMode;
   busy: boolean;
   onPrimary: () => void;
   onEdit: () => void;
@@ -43,15 +45,7 @@ export function DecisionBar({
     };
   }, []);
 
-  const primaryLabel = editing
-    ? money
-      ? "Review and send…"
-      : "Send edited reply"
-    : money
-      ? "Review and approve…"
-      : testTicket
-        ? "Approve"
-        : "Approve and send";
+  const { primary: primaryLabel, helper } = decisionBarCopy(mode, { editing, money });
 
   return (
     <div
@@ -103,9 +97,9 @@ export function DecisionBar({
           Reject…
         </Button>
       </div>
-      {testTicket && !editing ? (
-        <p className="mt-1.5 text-small text-fg-tertiary">
-          Test ticket: the reply will not be emailed.
+      {helper ? (
+        <p className="mt-1.5 text-small text-fg-tertiary" data-testid="decision-bar-helper">
+          {helper}
         </p>
       ) : null}
     </div>

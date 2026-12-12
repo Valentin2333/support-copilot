@@ -2,5 +2,15 @@
   "auto_approve_threshold": 0.85,
   "llm_mock": true,
   "test_form_max_per_hour": 500,
-  "test_form_max_per_day": 2000
+  "test_form_max_per_day": 2000,
+  "demo_mode": false,
+  "demo_reset_at": null,
+  "llm_budget": {
+    "daily_budget_usd": 1.0,
+    "applies": false,
+    "spent_today_usd": 0.0,
+    "unpriced_calls_today": 0,
+    "reached": false,
+    "resets_at": "2026-12-13T00:00:00Z"
+  }
 }

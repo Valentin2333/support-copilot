@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { LoadError } from "@/components/states/load-error";
 import { ModelsTable } from "@/components/stats/models-table";
 import { StatsCharts } from "@/components/stats/stats-charts";
+import { TodaySpend } from "@/components/stats/today-spend";
 import { Badge } from "@/components/ui/badge";
 import { DataTable } from "@/components/ui/data-table";
 import { type Kpi, KpiStrip } from "@/components/ui/kpi-strip";
@@ -19,7 +20,13 @@ import {
 } from "@/lib/format";
 import { REPLY_STATUS } from "@/lib/labels";
 import { REPLY_STATUSES, type Stats } from "@/lib/schemas";
-import { getStats, getTicketCounts, STATS_WINDOWS, type StatsWindow } from "@/lib/server/data";
+import {
+  getStats,
+  getTicketCounts,
+  readDashboardConfig,
+  STATS_WINDOWS,
+  type StatsWindow,
+} from "@/lib/server/data";
 
 export const metadata: Metadata = { title: "Stats" };
 
@@ -173,7 +180,11 @@ export default async function StatsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const days = parseWindow((await searchParams).days);
-  const [result, counts] = await Promise.all([getStats(days), getTicketCounts()]);
+  const [result, counts, config] = await Promise.all([
+    getStats(days),
+    getTicketCounts(),
+    readDashboardConfig(),
+  ]);
   const liveAwaiting = counts.ok ? (counts.data.by_status.awaiting_approval ?? 0) : null;
 
   const windowControl = (
@@ -234,6 +245,7 @@ export default async function StatsPage({
                   {stats.llm.mock_calls === 1 ? "is" : "are"} excluded from cost, latency and rates.
                 </p>
               ) : null}
+              <TodaySpend budget={config?.llm_budget ?? null} />
             </div>
           </div>
           <StatsCharts stats={stats} />

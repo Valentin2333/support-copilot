@@ -17,17 +17,17 @@ import { useToast } from "@/components/shell/toasts";
 import { useLeaveGuard } from "@/components/shell/use-leave-guard";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
-import { LocalTime } from "@/components/ui/local-time";
 import { Notice } from "@/components/ui/notice";
 import { SkeletonBlock, SkeletonRegion } from "@/components/ui/skeleton";
 import { type ActionFailure, decisionErrorCopy, reprocessErrorCopy } from "@/lib/action-result";
 import { toPercent } from "@/lib/confidence";
-import { formatDuration, withFullStop } from "@/lib/format";
-import { isMoneyRelated, isSecurityFlagged, isTestSource, TICKET_STATUS } from "@/lib/labels";
+import { approvedToast, sendMode } from "@/lib/demo-copy";
+import { formatDuration } from "@/lib/format";
+import { isMoneyRelated, isSecurityFlagged, TICKET_STATUS } from "@/lib/labels";
 import { isTakingLong } from "@/lib/processing";
 import { replyDraftKey } from "@/lib/reply-drafts";
 import { replyPresentation } from "@/lib/reply-heading";
-import type { OrderSnapshot, Ticket } from "@/lib/schemas";
+import type { LLMBudget, OrderSnapshot, Ticket } from "@/lib/schemas";
 import { useMedia, WIDE } from "@/lib/use-media";
 import { useNow } from "@/lib/use-now";
 import { Analysis } from "./analysis";
@@ -44,6 +44,7 @@ import {
 } from "./decision-dialogs";
 import { DecisionRecord } from "./decision-record";
 import { DeliverySection } from "./delivery";
+import { FailedNotice } from "./failed-notice";
 import { OrderSection } from "./order-section";
 import { ReplyEditor, ReplyView } from "./reply-section";
 import { TicketHeader } from "./ticket-header";
@@ -58,18 +59,23 @@ const SPLIT_PX = 960; // --container-split
  * container and two (main + evidence rail) above it, the approval slip, the decision bar
  * and the decision dialogs. A money-related reply can only be approved through the money
  * dialog; the Server Action checks that again, and the API refuses to send anything a person
- * has not approved.
+ * has not approved. `demoMode` and `budget` are what the API reports (D-49): demo copy never
+ * says "send", and a budget failure says when a reprocess can work.
  */
 export function TicketWorkspace({
   ticket,
   order,
   snapshotPresent,
   threshold,
+  demoMode = false,
+  budget = null,
 }: {
   ticket: Ticket;
   order: OrderSnapshot | null;
   snapshotPresent: boolean;
   threshold: number;
+  demoMode?: boolean;
+  budget?: LLMBudget | null;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -82,7 +88,7 @@ export function TicketWorkspace({
   const awaiting = ticket.status === "awaiting_approval";
   const working = ticket.status === "received" || ticket.status === "processing";
   const money = isMoneyRelated(ticket);
-  const testTicket = isTestSource(ticket.source);
+  const mode = sendMode(ticket.source, demoMode);
   const thresholdPercent = toPercent(threshold);
 
   const [editing, setEditing] = useState(false);
@@ -233,9 +239,11 @@ export function TicketWorkspace({
         message:
           input.action === "reject"
             ? "Draft rejected. No reply will be sent."
-            : testTicket
-              ? "Approved. Test ticket, nothing was emailed."
-              : "Approved. The reply is queued for sending.",
+            : approvedToast({
+                source: ticket.source,
+                replyStatus: result.ticket.reply_status,
+                demoMode,
+              }),
       });
       return;
     }
@@ -380,6 +388,8 @@ export function TicketWorkspace({
     ticket.status === "failed" ? (
       <FailedNotice
         ticket={ticket}
+        budget={budget}
+        now={now}
         reprocessing={reprocessing}
         message={reprocessMessage}
         onReprocess={reprocess}
@@ -463,6 +473,7 @@ export function TicketWorkspace({
     <DeliverySection
       facts={ticket}
       now={now}
+      demoMode={demoMode}
       onRetry={(stuck) => void retry(stuck)}
       retrying={retrying && dialog !== "retry-stuck"}
       error={deliveryError}
@@ -549,7 +560,7 @@ export function TicketWorkspace({
         <DecisionBar
           editing={editing}
           money={money}
-          testTicket={testTicket}
+          mode={mode}
           busy={busy && dialog === null}
           onPrimary={onPrimary}
           onEdit={startEdit}
@@ -566,7 +577,7 @@ export function TicketWorkspace({
             onConfirm={() => void submit({ action: "approve", inDialog: true })}
             busy={busy}
             recipient={ticket.customer_email}
-            testTicket={testTicket}
+            mode={mode}
             error={dialog === "quick" ? dialogError : null}
           />
           <MoneyApproveDialog
@@ -588,7 +599,7 @@ export function TicketWorkspace({
             order={order}
             edited={editing}
             editorNote={editNote}
-            testTicket={testTicket}
+            mode={mode}
             thresholdPercent={thresholdPercent}
             error={dialog === "money" ? dialogError : null}
           />
@@ -625,61 +636,6 @@ export function TicketWorkspace({
         }}
       />
     </>
-  );
-}
-
-function FailedNotice({
-  ticket,
-  reprocessing,
-  message,
-  onReprocess,
-}: {
-  ticket: Ticket;
-  reprocessing: boolean;
-  message: string | null;
-  onReprocess: () => void;
-}) {
-  const canReprocess = ticket.source === "n8n" || ticket.source === "test_form";
-  return (
-    <Notice
-      tone="danger"
-      title="Processing failed"
-      action={
-        canReprocess ? (
-          <Button
-            size="sm"
-            loading={reprocessing}
-            icon={<ArrowClockwise size={16} aria-hidden="true" />}
-            onClick={onReprocess}
-          >
-            Reprocess ticket
-          </Button>
-        ) : null
-      }
-    >
-      <p className="plain-text">
-        {ticket.error ? withFullStop(ticket.error) : "The agent stopped before it finished."}
-      </p>
-      {canReprocess ? (
-        <p>Reprocessing runs the agent again on this email, with the API&rsquo;s model.</p>
-      ) : (
-        <p>
-          An operator can reprocess failed tickets with{" "}
-          <code className="font-mono text-small">process_pending --include-failed</code>.
-        </p>
-      )}
-      {ticket.reprocessed_by && ticket.reprocessed_at ? (
-        <p className="text-small">
-          Sent back to the agent by {ticket.reprocessed_by},{" "}
-          <LocalTime iso={ticket.reprocessed_at} />.
-        </p>
-      ) : null}
-      {message ? (
-        <p role="alert" className="font-medium text-danger-fg">
-          {message}
-        </p>
-      ) : null}
-    </Notice>
   );
 }
 

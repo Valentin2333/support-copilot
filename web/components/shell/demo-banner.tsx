@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import type { BannerCopy } from "@/lib/demo-copy";
 
 /**
- * Demo banner (DESIGN 12.1, D-28, D-48): only with DEMO_MODE=true. At least 32 px high; when the
+ * Demo banner (DESIGN 12.1, D-28, D-49): only with DEMO_MODE=true; its copy comes from what the
+ * API confirms (lib/demo-copy.ts `bannerCopy`). At least 32 px high; when the
  * text wraps it grows, and `--banner-height` on the shell follows its real height so the
  * full-height panes (`h-app`) and sticky bars (`top-app`) stay below it.
  */
-export function DemoBanner() {
+export function DemoBanner({ copy }: { copy: BannerCopy }) {
   const ref = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -28,11 +30,8 @@ export function DemoBanner() {
       data-testid="demo-banner"
       className="sticky top-0 z-(--z-topbar) flex min-h-8 items-center justify-center border-line border-b bg-neutral-bg px-4 py-1.5 text-center text-small text-fg-secondary"
     >
-      <p className="md:hidden">Public demo with sample data.</p>
-      <p className="hidden md:block">
-        Public demo with sample data. Anyone with the demo password, shown on the sign-in page, can
-        make changes.
-      </p>
+      <p className="md:hidden">{copy.short}</p>
+      <p className="hidden md:block">{copy.full}</p>
     </section>
   );
 }

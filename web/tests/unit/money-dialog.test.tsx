@@ -15,7 +15,7 @@ function render(props: { edited: boolean; editorNote?: string; reasons?: Approva
       order={null}
       edited={props.edited}
       editorNote={props.editorNote}
-      testTicket={false}
+      mode="email"
       thresholdPercent={85}
       error={null}
     />,
