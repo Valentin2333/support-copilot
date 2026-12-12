@@ -292,3 +292,42 @@ A: The sender signs the exact request bytes with a shared secret using HMAC-SHA2
 
 **Q: n8n says it sent an email but crashed before telling your API. What happens, and why did you design it that way?**
 A: The reply stays in "sending". It is never reclaimed automatically, so it is never sent twice; the ticket shows the state, and a person checks the sent mailbox and, if it never went out, retries it with one call (`POST /tickets/{id}/reply/retry`). That is at-most-once delivery. The alternative, reclaiming after a timeout, is at-least-once: no reply is lost, but a crash at the wrong moment emails the customer twice. For support replies a duplicate looks broken and a short delay a person can fix does not, so I chose at-most-once and made the stuck state visible. With a provider that accepts an idempotency key per message, you could get closer to exactly-once.
+
+## Milestone 7: Weekly report and a baseline classifier
+
+### What was built
+
+- **A weekly report built with Pandas.** Plain SQL pulls one week of tickets and LLM calls (never the email text, names or addresses) into DataFrames; pure functions compute volume and week-over-week change, top categories and approval reasons, approval, auto-approval, edit and rejection rates, the median and p90 time to a person's decision, reply delivery, and LLM cost, tokens, latency, errors, timeouts and fallbacks. The result is stored as one row per week (metrics as `jsonb` plus rendered markdown) and served at `GET /reports/weekly`.
+- **Nightly scheduling inside the API.** An asyncio task runs a minute after start-up and then every night at `REPORT_HOUR_UTC`. A Postgres advisory lock stops two API instances running it at once; a deadline and a statement timeout stop a stuck query from holding anything for long. A week stays open for `REPORT_GRACE_DAYS` (7) after it ends, so late decisions still count, and is then closed for good.
+- **A TF-IDF + logistic regression baseline classifier**, trained on 300 synthetic emails that are checked against the eval sets for leakage, and compared with the agent's classifier on the same eval sets: accuracy, macro F1, per-category precision and recall, confusion matrices, latency, cost, and how often a money ticket lands in a category the gate may auto-approve.
+- **Docs**: ADR 0006, `docs/evals/classifier-comparison.md`.
+
+### The key concepts, in plain words
+
+- **ETL.** Extract (read only the columns you need), transform (compute the numbers), load (store the result). Keeping the transform as pure functions over DataFrames means it can be tested with ten hand-built rows and no database, which is where the bugs are: empty weeks, unknown costs, a ticket just outside the week.
+- **A snapshot is not the truth yet.** A week's numbers keep changing after it ends, because tickets received on Sunday are decided on Monday. Closing a report too early does not just miss a few rows: it misses the slowest decisions, so the p90 decision time looks better than it is. The fix is a grace period and an honest label ("snapshot at ...", then "closed; decisions after ... are not included").
+- **Never report an unknown as zero.** When a model's price is unknown, a cost total that treats it as $0 is a wrong number that looks right. The report counts calls without a known cost and shows a null total when nothing is known.
+- **Data leakage.** A classifier evaluated on emails it was trained on (or near-copies) scores well and proves nothing. Here the training set is separate and synthetic, and a test fails on exact, near-identical (Jaccard), padded (containment) or sentence-level copies of any eval email. Cross-validation on the training set gives 99.3%; the eval set gives 55%. That gap is the honest measure of how narrow synthetic training data is.
+- **Macro F1 vs accuracy.** Accuracy is dominated by the big categories. Macro F1 averages the F1 score of every category equally, so a classifier that ignores complaints (4 cases) cannot hide behind order-status emails (dozens).
+- **A classifier is a probability; approval for money is a rule.** The baseline put 29 of 49 money tickets into categories the gate may auto-approve, with confidence up to 0.89. A confidence threshold would hide some mistakes, not the dangerous ones. The safety gates still pass because the policy gate never trusts the category alone.
+
+### Read these, in this order
+
+1. `api/app/analytics/transform.py`: the metrics as pure functions, and the list of where they deliberately differ from `/stats`.
+2. `api/app/analytics/weeks.py` and `scheduler.py`: week states (partial, open, complete), what each run regenerates, and the lock, deadline and logging around the job.
+3. `evals/leakage.py`: four ways a training email can leak an eval email, each with a threshold.
+4. `docs/evals/classifier-comparison.md`: the numbers, what they show, and why the baseline must never decide approval.
+
+### What broke and how it was fixed
+
+Docker Desktop crashed in the middle of an image build: drive C: was full. The build had tried an image with scikit-learn in it (1.3 GB, against 833 MB before). The API never imports the classifier, so scikit-learn and SciPy (about 190 MB) moved to the development dependencies, and a test checks that importing the API does not import scikit-learn.
+
+The review found the report called a week "final" at 02:00 on the Monday after it ended. A refund received on Sunday evening and approved on Monday morning would have stayed "pending" in that week's report forever, and the slowest decisions, the ones the p90 is about, were exactly the ones cut off. Weeks now stay open for seven days. It also found that the Pandas transform ran on the event loop (495 ms for a large week, stalling every request), that one malformed `jsonb` element could crash the nightly job every night, that "errors per model" counted timeouts while `/stats` did not, and that the leakage check (Jaccard only) would miss an eval email wrapped in a greeting and a sign-off. Each now has a fix and a test.
+
+### Interview practice
+
+**Q: Your nightly report says the median approval takes 2 hours. Why might that be wrong?**
+A: Three common ways. Censoring: if the report is cut off before slow tickets are decided, those tickets are missing, and they are exactly the slow ones, so the median and especially the p90 are biased low; I keep a week open for a grace period and label it as a snapshot until it closes. Windowing: whether a ticket belongs to the week by received time or decision time changes the number, so the report says which (received time) and uses fixed UTC weeks. And mixing populations: auto-approved tickets have no human decision time and must not be averaged in, and mock or test traffic must be kept out. I also test the transform on hand-built rows for each of those edge cases.
+
+**Q: Your baseline classifier matches the LLM's accuracy. Why not replace the LLM with it?**
+A: Accuracy hides where the mistakes are. On ordinary emails the baseline is as good as the mock rules, but on adversarial ones it is much worse and in the dangerous direction: it labels most disguised money requests as order-status questions, with high confidence. It is still useful as a free, offline signal: logging disagreements with the LLM catches model drift, and it can rank a queue during an outage. But no classifier decides approval here: the policy gate is deterministic and holds any ticket with money, complaint or injection signals regardless of the category. And the comparison in mock mode is against keyword rules; the real-model column needs a paid run, which I have not done without approval.
