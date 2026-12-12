@@ -8,7 +8,8 @@
 - **Round 1 result (commit `5912f0b`):** 0 critical, 2 major, 16 minor, 9 optional.
 - **Round 2 result (commit `0904b79`):** 0 critical, 1 major, 1 minor, 1 optional (section 10).
 - **Round 3 result (commit `464f9a0`):** 0 critical, 0 major, 1 minor, 1 optional (section 11).
-- **Round 4 result (commit `9023d8d`):** see section 12. The only verdict line is at the end of the file.
+- **Round 4 result (commit `9023d8d`):** 0 critical, 0 major, 0 minor, 2 optional (section 12).
+- **Milestone 9 result (commit `54d0f75`, branch `docs/release`):** 0 critical, 0 major, 2 minor, 2 optional (section 13). The only verdict line is at the end of the file.
 
 DEGRADED: single-context (delegated run). Impeccable's critique normally runs its design review and its detector pass as two isolated sub-agents. I ran both in this one context because I am already a delegated sub-agent and a second agent would have changed the same shared database. To keep the design judgement independent of the detector, I wrote every finding from the browser before I read any detector output.
 
@@ -711,6 +712,159 @@ axe-core 4.14.1, the same rule sets as before, 24 scans (the demo sign-in pages 
 
 No critical or major issues remain. R3-1 and R3-2 are fixed, the D-48 banner and copy are right at every width (including wrapped text), the page never scrolls at 1280 or 1440 with or without the banner, and axe is clean on every changed screen. Two optional notes (R4-1, R4-2) are left for a later pass.
 
-Reviewed commit: 9023d8d451c8eee03d53d87ab762f793c07568d6
+Round 4 reviewed commit `9023d8d451c8eee03d53d87ab762f793c07568d6`; round 4 verdict: approved for that commit (merged to `main` with the dashboard PR; superseded by section 13 for milestone 9).
+
+---
+
+## 13. Milestone 9: public demo and daily LLM budget (D-49, D-50)
+
+- **Branch:** `docs/release`. **Commit reviewed:** `54d0f75` (the last `web/` change; `web/` changed in `22de1d9` and `54d0f75` since `main`).
+- **Standard:** `docs/DESIGN.md` 12.1, 14.7, 14.14, 16.2, 20.3, 20.4, 21.1, 21.4 and decisions D-49 and D-50.
+- **Impeccable:** Operate mode; playbooks `critique`, `audit`, `adapt` and `harden`, with `craft-floor.md` as the bar. DEGRADED single-context run, as in earlier rounds; the detector (`impeccable detect`) ran last over the changed components and returned no findings.
+- **Out of scope by instruction:** the banner copy when web `DEMO_MODE` is on but the API does not confirm demo mode. D-51 (`a678e4d`) replaces it with an attention-tone warning in a later `web/` commit, which gets its own short confirmation round.
+
+### 13.1 Setup
+
+- Production build of `web/` at `54d0f75` (`pnpm build`, then `pnpm start`), Chromium through Playwright, axe-core 4.14.1 injected. Throwaway secrets lived in the shell only.
+- **Demo and budget runs used a scratch database** (`copilot_review` on the same Postgres: migrations, ingest, `seed_demo --extra 20`, mock mode), dropped afterwards. The shared dev database was used only for the normal-mode regression run.
+- Four stacks, one at a time, API on 8100:
+  1. **Demo:** API `DEMO_MODE=true`, `LLM_MOCK=true`; web `DEMO_MODE=true` with the placeholder password `sample-demo-password` (every demo screenshot shows only that placeholder).
+  2. **Demo with the budget reached:** as 1, plus `LLM_MOCK=false`, `LLM_DAILY_BUDGET_USD=0` and a fake key. The budget refuses every call before any network request, so no model was called. A second web server without `DEMO_MODE` showed the same state without the banner.
+  3. **Normal:** API mock mode on the dev database, web without `DEMO_MODE`.
+  4. **Mismatch:** web `DEMO_MODE=true` against the normal API (stack 3).
+
+### 13.2 What was checked
+
+**Demo banner (12.1, D-49).**
+- The copy comes from the API config. At 768 px and wider: "Public demo with sample data. Replies are never emailed, and all tickets reset every day at 03:00 UTC. Anyone with the password shown on the sign-in page can make changes." Below 768 px: "Public demo: no emails, resets daily at 03:00 UTC." The 03:00 comes from `demo_reset_at` (`2026-12-13T03:00:00Z`).
+- Height: 32 px at 375, 1280 and 1440. At 768 the long sentence wraps to two lines and the strip grows to 49 px; `--banner-height` follows (49px), as the spec allows.
+
+**No page scroll at 1280 and 1440 with the banner and the budget notice both shown.**
+- Page height equals the viewport (800/800, 900/900) on the inbox and on a budget-failed ticket. The wheel test left `scrollY` at 0 and there is no horizontal overflow.
+- On an awaiting ticket (banner only), the decision bar ends exactly at the viewport bottom.
+- Below 1280 the page scrolls as designed, with the banner sticky at the top.
+
+**Demo approval copy (14.7, 15.6, 20.4).** All on an n8n ticket in demo mode:
+- **Decision bar:** "Approve", with the helper "Demo: the reply will not be emailed." at all four widths.
+- **Quick-approve dialog** (opened with `a`): title "Approve this reply?", line "Demo: nothing is emailed.", button "Approve". Focus starts on the confirm button.
+- **Edit mode:** "Save edited reply".
+- **Money ticket:** the bar says "Review and approve…" and the dialog's confirm button "Approve". In edit mode the bar says "Review and save…" and the confirm button "Save edited reply".
+- **Toast after approving:** "Approved. Not emailed: this public demo never sends replies." Focus then moves to "Next ticket needing approval".
+
+**Delivery (16.2).**
+- Awaiting a decision in demo mode: "Not emailed", with "Demo: replies are never emailed, even after approval."
+- After approval: a neutral "Not emailed" badge with the `Info` icon and "Not emailed: this public demo never sends replies.", with no retry button, at 1440 and 375.
+- In normal mode the text is unchanged ("Nothing is sent until a person approves the draft."). The quick dialog there still reads "Approve and send this reply?", and the toast "Approved. The reply is queued for sending."
+
+**Ticket not found (20.3).**
+- Demo: the second sentence "The public demo resets every day at 03:00 UTC, so older ticket links stop working." appears at 375 and 1440, and the title is "Ticket not found · Support Copilot".
+- Normal mode: no reset wording.
+
+**Budget reached (20.3, D-49, D-50).**
+- **API state:** `failure_reason` is `llm_budget` on both new tickets (n8n and test form).
+- **Failed-ticket notice:**
+  - Attention tone (amber background), h2 "Daily AI budget reached", and the body copy exactly as specified.
+  - "Reprocess ticket" is disabled, and the visible reason "Available after 00:00 UTC" is wired up with `aria-describedby`.
+  - The same holds for the test-form ticket.
+- **Queue:**
+  - The compact attention notice sits at the very top, above the orientation notice and the failed-replies notice (DOM order budget, orientation, delivery). The stacking test used one reply marked failed in the scratch database.
+  - Visible text "Daily AI budget reached. New tickets fail until 00:00 UTC.", followed by the screen-reader-only continuation. It has no link.
+- **Test email:** the attention notice "Daily AI budget reached" sits under the "Nothing is emailed" notice, and the submit button stays enabled.
+- **Stats:** "Budget reached." in `attention-fg` (rgb(122, 78, 5)), then "Today's LLM spend: $0.00 of the $0.00 daily budget. Resets at 00:00 UTC.", under strip 2.
+- **Mock mode** (normal run): no budget notice, no spend line and no budget UI anywhere.
+
+**Sign-in (21.1, D-50).**
+- Demo: "Demo access: use any name and the password sample-demo-password." at all four widths, and the page does not scroll.
+- Mismatch: no demo notice and no password on the page at 375 or 1440, with no explanation, as D-50 decides.
+- The web server logged exactly one warning, "DEMO_MODE is true but the sign-in page shows no demo password: API demo_mode is false." The log contains neither the placeholder nor the throwaway password.
+
+**Regressions in normal mode** (inbox, an awaiting email ticket, test email, stats and ticket not-found at 375, 768, 1280 and 1440):
+- no banner and no budget UI;
+- no horizontal overflow;
+- the page height equals the viewport at 1280 and 1440 on the inbox, the ticket and not-found;
+- labels as before ("Approve and send").
+
+### 13.3 axe (milestone 9)
+
+41 scans, **0 violations of any impact**:
+
+| Run | Scans | What was scanned |
+|---|---|---|
+| Demo | 12 | Sign-in, inbox, awaiting ticket and not-found at 375 and 1440; quick-approve dialog, money dialog and approved ticket at 1440; approved ticket at 375 |
+| Budget | 12 | Inbox at 375, 1280 and 1440; failed n8n ticket at 375, 1280 and 1440; failed test-form ticket at 1440; test email at 375, 1280 and 1440; stats at 375 and 1440 |
+| Normal and mismatch | 17 | Mismatch sign-in at 375 and 1440; five normal screens at 375, 1280 and 1440 |
+
+Results: `axe-m9-demo.json`, `axe-m9-budget.json` and `axe-m9-normal.json` in the session scratchpad.
+
+### 13.4 Findings
+
+No critical or major findings.
+
+| ID | Severity | Screen, viewport | Finding | Fix |
+|---|---|---|---|---|
+| M9-1 | Minor | Queue budget notice, 1280 and 375 (fits on one line at 768 and 1440) | 14.14 defines the compact variant as a one-line message with a 32 px target height. In the 384 px queue at 1280, and at 375, the visible sentence wraps to two lines, and the break falls inside the time ("…fail until / 00:00 UTC."). It wraps rather than truncates, so nothing is lost, but it is the D-45 problem again for the new notice. | Architect's call on the copy: shorten the visible part so it fits about 300 px of `text-small` (for example "AI budget used up until 00:00 UTC.") and move "New tickets fail until then" into the screen-reader continuation. Or accept two lines in D-49, and keep "00:00 UTC" together with a no-break space. |
+| M9-2 | Minor | Stats, all widths, demo mode | The Approval rate caption "replies sent of decided tickets" and the chart caption "whose reply was sent" say "sent", but in demo mode no reply is ever sent. This copy is older than milestone 9; demo mode makes it untrue (the D-48 / D-49 principle: copy states only what is true). I did not check the metric's API definition. | Architect: use wording that holds on every deployment (for example "approved of decided tickets"), or a demo-aware caption. |
+| M9-3 | Optional | Money dialog, demo mode, 1440 | The quick dialog says "Demo: nothing is emailed."; the money dialog only changes its button label. That meets the spec, but the two dialogs are inconsistent. | Add the same line to the money dialog in demo mode. |
+| M9-4 | Optional, existing | Ticket "Policies cited", all widths | The source path repeats the document title and mixes separators: "Shipping and delivery › Shipping and delivery > Tracking your order". | Drop the repeated document title, or render the heading path with the same separator. |
+
+R4-1 and R4-2 (optional, from round 4) are unchanged.
+
+### 13.5 Screenshots (milestone 9)
+
+All new, in `docs/screenshots/after/`, prefixed `m9-`; 54 files.
+
+- **Demo:**
+  - `m9-sign-in-demo-{375,768,1280,1440}`;
+  - `m9-demo-inbox-{375,768,1280,1440}`;
+  - `m9-demo-ticket-awaiting-{375,1280,1440}`, `m9-demo-delivery-awaiting-1440`;
+  - `m9-demo-quick-approve-1440`, `m9-demo-edit-mode-1440`, `m9-demo-money-dialog-1440`, `m9-demo-money-dialog-edit-1440`;
+  - `m9-demo-approved-toast-1440`, `m9-demo-ticket-approved-{375,1440}`, `m9-demo-delivery-not-emailed-1440`;
+  - `m9-demo-ticket-not-found-{375,1440}`.
+- **Budget reached:**
+  - `m9-budget-inbox-demo-{375,768,1280,1440}`, `m9-budget-inbox-1440` (no banner), `m9-budget-queue-notices-1440-zoom2x`;
+  - `m9-budget-ticket-failed-{375,768,1280,1440}`, `m9-budget-ticket-failed-testform-1440`;
+  - `m9-budget-test-email-{375,768,1280,1440}`;
+  - `m9-budget-stats-{375,1440}`.
+- **Mismatch:** `m9-mismatch-sign-in-{375,1440}`.
+- **Normal regressions:**
+  - `m9-normal-inbox-{375,1280,1440}`;
+  - `m9-normal-ticket-awaiting-email-{375,1280,1440}`;
+  - `m9-normal-test-email-{375,1440}`;
+  - `m9-normal-stats-{375,1440}`;
+  - `m9-normal-ticket-not-found-{375,1440}`;
+  - `m9-normal-approved-toast-1440`.
+- **Folder:** about 21.1 MB in total, above the 15 MB guide. The milestone 9 set adds about 5 MB; I removed the redundant 768 px regression shots to keep it down.
+- **README screenshots** (separate request, clean data, see 13.6): `docs/screenshots/readme/inbox-1440.png`, `ticket-awaiting-money-1440.png`, `ticket-citations-1440.png` and `stats-1440.png`.
+
+### 13.6 README screenshots
+
+- Captured from a separate scratch database (`copilot_readme`: migrations, ingest and `seed_demo --extra 20`, mock mode), with a normal-mode API and dashboard, then dropped. No random-letter test tickets appear.
+- `ticket-awaiting-money-1440.png` is "Chipped mug in my order #1047".
+- `ticket-citations-1440.png` shows "Where is my order #1042?", scrolled to the final reply and "Policies cited".
+- `stats-1440.png` comes from mock mode, so the cost and latency tiles read "No data". Use it only if that is acceptable.
+
+### 13.7 Not tested, and limits (milestone 9)
+
+- Same limits as before: no real screen reader, no physical touch device, Chromium only.
+- The banner copy for the mismatch case was not judged, by instruction (D-51 replaces it).
+- The non-demo "not queued" toast ("…see the Delivery section.") cannot be triggered from the UI without an API in that state. It was read in the source (`approvedToast`) and matches D-50.
+- I did not run 1024 px, or 200% text with the budget notice.
+- **Data changes:**
+  - **Dev database:** two fresh n8n tickets. One was approved in normal mode, so its reply (to `tom.vries@example.com`) is `pending` in the outbox; no sender ran.
+  - **Scratch databases:** all other changes, and both scratch databases were dropped.
+
+### 13.8 Verdict
+
+No critical or major issues remain:
+- **Demo:** the copy follows what the API reports and never says "send".
+- **Delivery:** the "Not emailed" state, the toasts and the not-found reset sentence match D-49 and D-50.
+- **Budget:** the budget-reached states are attention-toned and stack in the specified order, and Reprocess is disabled with a visible reason.
+- **Sign-in:** the password is withheld on a mismatch.
+- **Layout:** the page never scrolls at 1280 or 1440 with the banner and the budget notice both shown.
+- **axe:** clean on all 41 scans.
+
+M9-1 and M9-2 are minor copy and fit issues for the architect; M9-3 and M9-4 are optional. The coming D-51 `web/` commit needs its own confirmation round before this approval can cover it.
+
+Reviewed commit: 54d0f75a106edad890cb37ae9416e43c859c6d8a
 
 Verdict: APPROVED
