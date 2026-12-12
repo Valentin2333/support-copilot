@@ -80,12 +80,19 @@ selector_args=()
 errors="$(mktemp)"
 trap 'rm -f "$errors"' EXIT
 
-pr_info="$(gh pr view "${selector_args[@]}" "${repo_args[@]}" --json number,headRefOid --jq '"\(.number) \(.headRefOid)"' 2>"$errors")" ||
+pr_info="$(gh pr view "${selector_args[@]}" "${repo_args[@]}" --json number,headRefOid,changedFiles --jq '"\(.number) \(.headRefOid) \(.changedFiles)"' 2>"$errors")" ||
   deny "$REVIEW_FIRST The design merge gate could not inspect the pull request (${selector:-current branch}): $(tr '\n' ' ' <"$errors")"
-read -r pr_number head_sha <<<"${pr_info//$'\r'/}"
+read -r pr_number head_sha changed_count <<<"${pr_info//$'\r'/}"
 
-changed_files="$(gh pr diff "$pr_number" "${repo_args[@]}" --name-only 2>"$errors")" ||
+# The files API pages through up to 3000 files; `gh pr diff` refuses PRs with more than 300.
+repo_path='{owner}/{repo}'
+[[ -n "$repo" ]] && repo_path="$repo"
+changed_files="$(gh api --paginate "repos/$repo_path/pulls/$pr_number/files" --jq '.[].filename' 2>"$errors")" ||
   deny "$REVIEW_FIRST The design merge gate could not list the files changed in PR #$pr_number: $(tr '\n' ' ' <"$errors")"
+changed_files="${changed_files//$'\r'/}"
+listed_count="$(grep -c . <<<"$changed_files")"
+[[ "$listed_count" == "$changed_count" ]] ||
+  deny "$REVIEW_FIRST The design merge gate listed $listed_count of the $changed_count files changed in PR #$pr_number and cannot judge a partial list."
 
 if ! git cat-file -e "$head_sha^{commit}" 2>/dev/null; then
   git fetch --quiet origin "refs/pull/$pr_number/head" 2>/dev/null ||
