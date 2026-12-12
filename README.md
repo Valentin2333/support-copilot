@@ -6,9 +6,9 @@ This is a portfolio project. It runs locally with Docker Compose, and CI runs it
 
 | Inbox: the approval queue | Ticket: a refund request held for approval |
 |---|---|
-| ![Inbox with the approval queue, reason badges and the onboarding note](docs/screenshots/after/inbox-1440.png) | ![Ticket page with the approval reasons, the order facts, the customer email and the decision bar](docs/screenshots/after/ticket-awaiting-money-1440.png) |
+| ![Inbox with the approval queue, reason badges and the onboarding note](docs/screenshots/readme/inbox-1440.png) | ![Ticket page with the approval reasons, the order facts, the customer email and the decision bar](docs/screenshots/readme/ticket-awaiting-money-1440.png) |
 
-Screenshots at 1440 px, from the design review ([`docs/design-review.md`](docs/design-review.md)). The queue in these captures also holds generated test tickets, which is why some subjects are random letters.
+Screenshots at 1440 px, taken by the design reviewer on a fresh database seeded with the demo data in mock mode. More, at every width and in every state, are in [`docs/screenshots/after/`](docs/screenshots/after/).
 
 ## How it works
 
@@ -200,7 +200,7 @@ The dashboard followed a written design system and an independent review:
 
 - [`docs/DESIGN.md`](docs/DESIGN.md) was written before any screen. It holds the tokens, components, screen specs, copy rules and a numbered decision log. Tailwind's default palette and scales are reset, so a value outside the tokens does not compile.
 - One agent implemented the screens. A separate design reviewer audited the running app in a browser at 375, 768, 1280 and 1440 px, with an accessibility scanner, keyboard-only flows and forced-colors mode.
-- The review ([`docs/design-review.md`](docs/design-review.md)) took four rounds. Every finding has a severity and a fix, with screenshots in [`docs/screenshots/before/`](docs/screenshots/before/) and [`docs/screenshots/after/`](docs/screenshots/after/). The final verdict approves commit `9023d8d`. The CI check above and a local merge hook enforce this for every frontend change.
+- The review ([`docs/design-review.md`](docs/design-review.md)) took four rounds for the dashboard and further rounds for the public-demo states. Every finding has a severity and a fix, with screenshots in [`docs/screenshots/before/`](docs/screenshots/before/) and [`docs/screenshots/after/`](docs/screenshots/after/). The file names the exact commit its approval covers. The CI check above and a local merge hook enforce this for every frontend change.
 
 ## Public demo
 
