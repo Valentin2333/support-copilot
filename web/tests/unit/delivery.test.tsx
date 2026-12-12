@@ -4,6 +4,7 @@ import {
   type DeliveryFacts,
   DeliverySection,
   isStuck,
+  notEmailedText,
   STUCK_AFTER_MS,
 } from "@/components/ticket/delivery";
 
@@ -131,5 +132,26 @@ describe("not emailed (16.2, D-49)", () => {
     );
     expect(render({ status: "rejected" }, true)).toContain("No reply was sent.");
     expect(render({ status: "failed" }, true)).toContain("Nothing was sent: processing failed.");
+  });
+});
+
+describe("Not emailed text outside demo mode (D-50)", () => {
+  it("strips the API's leading 'not emailed:' and the whitespace after it, any case", () => {
+    expect(notEmailedText("not emailed: the mailbox is closed")).toBe(
+      "Not emailed: the mailbox is closed.",
+    );
+    expect(notEmailedText("NOT EMAILED:   the mailbox is closed.")).toBe(
+      "Not emailed: the mailbox is closed.",
+    );
+    expect(notEmailedText("the mailbox is closed")).toBe("Not emailed: the mailbox is closed.");
+  });
+
+  it("nothing left: just 'Not emailed.'", () => {
+    expect(notEmailedText("not emailed:")).toBe("Not emailed.");
+    expect(notEmailedText("Not emailed:   ")).toBe("Not emailed.");
+    expect(notEmailedText("")).toBe("Not emailed.");
+    expect(render({ status: "approved", reply_error: "not emailed: " }, false)).toContain(
+      "Not emailed.",
+    );
   });
 });

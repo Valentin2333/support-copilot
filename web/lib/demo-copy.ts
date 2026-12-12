@@ -124,7 +124,7 @@ export function approvedToast({
   if (replyStatus !== "none") return "Approved. The reply is queued for sending.";
   return demoMode
     ? "Approved. Not emailed: this public demo never sends replies."
-    : "Approved. The reply was not queued for sending.";
+    : "Approved. The reply was not queued for sending; see the Delivery section.";
 }
 
 /**

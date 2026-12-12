@@ -185,7 +185,7 @@ describe("approve copy (14.7, 15.6, 20.4)", () => {
       "Approved. The reply is queued for sending.",
     );
     expect(approvedToast({ source: "n8n", replyStatus: "none", demoMode: false })).toBe(
-      "Approved. The reply was not queued for sending.",
+      "Approved. The reply was not queued for sending; see the Delivery section.",
     );
     expect(approvedToast({ source: "test_form", replyStatus: "none", demoMode: true })).toBe(
       "Approved. Test ticket, nothing was emailed.",

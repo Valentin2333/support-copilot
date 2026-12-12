@@ -36,9 +36,13 @@ export function isNotEmailed(facts: DeliveryFacts): boolean {
   );
 }
 
-/** The API's reason, without its own "not emailed:" prefix, ending in a full stop. */
-function notEmailedReason(error: string): string {
-  return withFullStop(error.replace(/^\s*not emailed:\s*/i, ""));
+/**
+ * "Not emailed: {reason}" with the API's own leading "not emailed:" removed, so the label is not
+ * doubled; "Not emailed." when nothing is left (DESIGN 16.2, D-50).
+ */
+export function notEmailedText(error: string | null): string {
+  const reason = (error ?? "").replace(/^\s*not emailed:\s*/i, "").trim();
+  return reason ? `Not emailed: ${withFullStop(reason)}` : "Not emailed.";
 }
 
 export function isStuck(facts: DeliveryFacts, now: number): boolean {
@@ -130,7 +134,7 @@ function describe(facts: DeliveryFacts, now: number, stuck: boolean, demoMode: b
       if (isNotEmailed(facts)) {
         return demoMode
           ? "Not emailed: this public demo never sends replies."
-          : `Not emailed: ${notEmailedReason(facts.reply_error ?? "")}`;
+          : notEmailedText(facts.reply_error);
       }
       return demoMode
         ? "Demo: replies are never emailed, even after approval."

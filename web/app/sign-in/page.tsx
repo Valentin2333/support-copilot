@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { Notice } from "@/components/ui/notice";
-import { demoPasswordToShow } from "@/lib/demo-copy";
+
 import { safeNextPath } from "@/lib/display-name";
 import { readDashboardConfig } from "@/lib/server/data";
+import { signInDemoPassword } from "@/lib/server/demo-access";
 import { apiBaseUrl, dashboardPassword, sessionSecret, webDemoFlag } from "@/lib/server/env";
 import { SignInForm } from "./sign-in-form";
 
@@ -35,7 +36,7 @@ export default async function SignInPage({ searchParams }: Props) {
     apiReachable(),
     webDemo ? readDashboardConfig() : Promise.resolve(null),
   ]);
-  const demoPassword = demoPasswordToShow(webDemo, config, dashboardPassword());
+  const demoPassword = signInDemoPassword(webDemo, config, dashboardPassword());
 
   return (
     <main
