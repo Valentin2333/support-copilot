@@ -4,10 +4,11 @@
 - **Date:** 2026-12-12
 - **Branch:** `feat/dashboard`
 - **Standard:** `docs/DESIGN.md` v1 including decisions D-1 to D-30.
-- **Stage:** 4 (initial visual review) and 5 (Impeccable audit), screenshots in `docs/screenshots/before/`; then 7 (final review: round 2 in section 10, round 3 in section 11), screenshots in `docs/screenshots/after/`.
+- **Stage:** 4 (initial visual review) and 5 (Impeccable audit), screenshots in `docs/screenshots/before/`; then 7 (final review: round 2 in section 10, round 3 in section 11, round 4 in section 12), screenshots in `docs/screenshots/after/`.
 - **Round 1 result (commit `5912f0b`):** 0 critical, 2 major, 16 minor, 9 optional.
 - **Round 2 result (commit `0904b79`):** 0 critical, 1 major, 1 minor, 1 optional (section 10).
-- **Round 3 result (commit `464f9a0`):** see section 11. The only verdict line is at the end of the file.
+- **Round 3 result (commit `464f9a0`):** 0 critical, 0 major, 1 minor, 1 optional (section 11).
+- **Round 4 result (commit `9023d8d`):** see section 12. The only verdict line is at the end of the file.
 
 DEGRADED: single-context (delegated run). Impeccable's critique normally runs its design review and its detector pass as two isolated sub-agents. I ran both in this one context because I am already a delegated sub-agent and a second agent would have changed the same shared database. To keep the design judgement independent of the detector, I wrote every finding from the browser before I read any detector output.
 
@@ -602,6 +603,114 @@ I collected every visible link on 17 routes at 1440 and at 375 (inbox, All view,
 
 No critical or major issues remain. The round-2 major (N1) is fixed and axe is clean on every screen. N2 and N3 are fixed as D-45 to D-47 specify. One new minor issue (R3-1, the select clip at 1280 px) and one optional note (R3-2) are left. They do not block the merge; fix them in the next pass or record them in DESIGN.md section 27.
 
-Reviewed commit: 464f9a09db36034205966f721686ec104b0a1f65
+Round 3 reviewed commit `464f9a09db36034205966f721686ec104b0a1f65`; round 3 verdict: approved for that commit (superseded by round 4 below, because `web/` changed afterwards).
+
+---
+
+## 12. Round 4 (focused re-review after `web/` changed again)
+
+- **Commit reviewed:** `9023d8d451c8eee03d53d87ab762f793c07568d6`. The last `web/` change is in `f9aa153`, after `82626ce`, `9960157` and `4541f65`. D-48 (`9c76f07`) is the standard for the new copy.
+  - While I was working, commit `11ec81b` landed on the branch. It touches only `CLAUDE.md` and 10 screenshots that this round had already replaced. It does not change `web/`, so it does not change what was reviewed.
+- **Scope:**
+  - R3-1 and R3-2.
+  - The demo banner (D-48) at 375, 768, 1280 and 1440, with and without larger text.
+  - The ticket not-found and page-not-found screens.
+  - Tracking links that are not web URLs.
+  - The select's focus and forced-colours states.
+  - Demo sign-in and the safe redirect.
+  - axe on the changed screens.
+  - A page-scroll regression check.
+
+  Screens and flows whose code did not change keep their round-3 results.
+- **Impeccable playbooks used:** `audit` (axe, forced colours, focus), `adapt` (four widths plus 200% text), `harden` (a `javascript:` tracking URL, an unsafe `next` parameter, banner wrapping) and `craft-floor.md`. **DEGRADED: single-context (delegated run)**, as before.
+- **Setup:**
+  - A new production build of this commit, served twice:
+    - normal mode on 127.0.0.1:3300;
+    - `DEMO_MODE=true` on 127.0.0.1:3400. That instance ran with a placeholder demo password (`sample-demo-password`) so that no real or throwaway secret appears in the screenshots.
+  - The API on 127.0.0.1:8100 in mock mode, with throwaway secrets in the shell only.
+  - The same database.
+- **Test data:** for the tracking test I set one decided ticket's `tracking_url` to `javascript:alert(document.cookie)` in the database, then restored the original URL afterwards.
+
+### 12.1 Status of round 3 findings
+
+| # | Finding | Status | Evidence (all in `docs/screenshots/after/`) |
+|---|---|---|---|
+| R3-1 | "Product question" clipped at 1280 px | **Fixed** | The select is `appearance: none` with a 16 px `CaretDown` inside the 32 px right padding. At 1280: 107 px of text in 126 px of room; the text ends at x=540 and the caret starts at x=563. At 1440: 144 px of room. See `category-select-product-question-1280-zoom3x.png`, `-1440-zoom3x.png`, `inbox-filter-product-question-1280.png` and `-1440.png`. The view and category selects at 375 (343x44) and the 768 select use the same caret (`inbox-375.png`, `inbox-768.png`). |
+| R3-2 | Order number and confidence centred between badge lines | **Fixed** | In the All view (225 rows), the order number and confidence on every row are centred on the first badge line (offset 0 px; tolerance 1.5 px). That includes the wrapped rows: 8 at 1440, 16 at 1280, 19 at 375. The order number is never on a line of its own. See `queue-row-badges-wrap-1440.png`, `-1280.png` and `-375.png`. |
+
+### 12.2 Checks on the changes
+
+- **Select, focus and forced colours:**
+  - Keyboard focus draws the 2 px petrol ring with a 2 px offset (`category-select-focus-1280-zoom3x.png`, `-1440-zoom3x.png`).
+  - In emulated forced colours, the border and focus ring take the system colours and the caret stays visible (`category-select-forced-colors-1280-zoom3x.png`, `-1440-zoom3x.png`). See R4-1.
+- **Demo banner (D-48):**
+  - **Copy:** at 768 px and wider it reads "Public demo with sample data. Anyone with the demo password, shown on the sign-in page, can make changes."; below 768 it reads "Public demo with sample data." It says nothing about resets or emails.
+  - **Size and semantics:** 32 px high at every width, with `--banner-height` = 32px. It is a labelled region ("Demo"), not a live region, and it cannot be dismissed.
+  - **Screenshots:** `demo-banner-inbox-375.png`, `-768.png`, `-1280.png` and `-1440.png`; `demo-banner-ticket-375.png`, `-1280.png` and `-1440.png`.
+  - **No page scroll at 1280 and 1440 with the banner on:**
+    - `scrollHeight` equals the viewport (800/800, 900/900) on the inbox and on a ticket with an order.
+    - A wheel turn leaves `scrollY` at 0.
+    - The shell starts at y=32 and the decision bar ends exactly at the bottom of the viewport.
+  - **Below 1280 the page scrolls, as designed:** the banner stays at the top and the mobile header sticks right below it at y=32 to 88. The decision bar stays at the bottom of the viewport (`demo-banner-ticket-scrolled-375.png`).
+  - **Harden (200% root text size):**
+    - At 1280 the banner wraps to two lines and grows to 97 px; `--banner-height` follows it (97px), the shell starts at 97 and the page still does not scroll (`demo-banner-wrapped-200pct-1280.png`).
+    - At 768 it also grows to 97 px and the content starts below it.
+- **Demo sign-in:**
+  - The page shows "Demo access: use any name and the password sample-demo-password." (`sign-in-demo-1440.png`, `sign-in-demo-375.png`).
+  - Signing in with `?next=//evil.example/x` lands on `/inbox`, so the external redirect is refused.
+- **Not found (D-48):**
+  - "Ticket not found · There is no ticket with this id. Check the link, or go back to the inbox." with "Back to inbox", titled "Ticket not found · Support Copilot". There is no reset wording (`ticket-not-found-1440.png`, `ticket-not-found-375.png`, `ticket-bad-id-1440.png`).
+  - On client-side navigation, focus lands on the h1.
+  - The unknown page reads "This page doesn't exist. Check the address, or start again from the inbox." with "Go to inbox".
+- **Tracking URL that is not http(s):** shown as plain mono text under "Tracking page", with no link (no `a[href^="javascript"]` on the page) (`ticket-tracking-url-not-web-1440.png`).
+- **Page scroll regression check (normal mode):** `scrollHeight` equals the viewport on 9 ticket types and both inbox views at 1280 and 1440.
+
+### 12.3 axe (round 4)
+
+axe-core 4.14.1, the same rule sets as before, 24 scans (the demo sign-in pages were scanned again after the restart with the placeholder password):
+- **Normal mode:** inbox, All view, the Product question filter, a money ticket and a security ticket, each at 1440, 1280 and 375.
+- **Not-found and tracking:** ticket not found at 1440 and 375, and the ticket with a non-web tracking URL.
+- **Demo mode:** inbox and ticket with the banner at 1440 and 375, and demo sign-in at 1440 and 375.
+
+**Result: 0 violations of any impact.**
+
+### 12.4 New findings
+
+- **R4-1 (optional).** In forced-colours mode, the select's caret keeps its token grey (`rgb(122, 119, 111)`) instead of taking a system colour, while the border and text do. It stays visible and it is decorative (`aria-hidden`), and the control is still clearly a select. For full system-colour fidelity, give the icon `forced-color-adjust: auto` with `currentColor` from the select, or the `CanvasText` system colour in forced-colours mode.
+- **R4-2 (optional, existing behaviour).** When the ticket not-found page is opened directly (a full page load), focus stays on the document. Focus moves to the h1 only on client-side navigation. A full load starting at the top of the document is normal browser behaviour, and the title announces the state, but D-30's wording ("focus lands on its h1") could say "after in-app navigation". This is not a regression: `not-found.tsx` changed only its copy.
+
+### 12.5 Screenshots (round 4)
+
+- **Replaced (same names):**
+  - `inbox-375.png`, `inbox-768.png`;
+  - `inbox-filter-product-question-1280.png`, `-1440.png`, `category-select-product-question-1280-zoom3x.png`;
+  - `queue-row-badges-wrap-1280.png`, `-1440.png`, `-375.png`;
+  - `ticket-not-found-1440.png`, `ticket-bad-id-1440.png`.
+
+  These 10 were swept into commit `11ec81b` while the round was running.
+- **New (18):**
+  - `category-select-product-question-1440-zoom3x.png`, `category-select-focus-1280-zoom3x.png`, `category-select-focus-1440-zoom3x.png`, `category-select-forced-colors-1280-zoom3x.png`, `category-select-forced-colors-1440-zoom3x.png`;
+  - `demo-banner-inbox-375.png`, `demo-banner-inbox-768.png`, `demo-banner-inbox-1280.png`, `demo-banner-inbox-1440.png`;
+  - `demo-banner-ticket-375.png`, `demo-banner-ticket-1280.png`, `demo-banner-ticket-1440.png`, `demo-banner-ticket-scrolled-375.png`, `demo-banner-wrapped-200pct-1280.png`;
+  - `sign-in-demo-375.png`, `sign-in-demo-1440.png`;
+  - `ticket-not-found-375.png`, `ticket-tracking-url-not-web-1440.png`.
+- **Folder:** 153 PNGs, about 16.1 MB. That is slightly above the 15 MB guide: the new demo-mode set adds about 1 MB.
+
+### 12.6 Not tested, and limits (round 4)
+
+- Same limits as before: no real screen reader, no physical touch device, Chromium only, no profiling.
+- Forced colours was emulated in Chromium, not a real Windows high-contrast theme.
+- Not re-run in round 4, because their code did not change:
+  - the decision dialogs that make a decision;
+  - the API-down, 429 and turned-off states;
+  - the stats and reports screens and the test form.
+- The decision-404 copy (`action-result.ts`) was not rendered. It needs a ticket deleted between loading and deciding; the copy was read in the source and matches D-48.
+- The rate-limit change (trusted client address) and clearing reply drafts at sign-in or sign-out are behaviour changes without a visual state; they were not exercised here.
+
+### 12.7 Verdict
+
+No critical or major issues remain. R3-1 and R3-2 are fixed, the D-48 banner and copy are right at every width (including wrapped text), the page never scrolls at 1280 or 1440 with or without the banner, and axe is clean on every changed screen. Two optional notes (R4-1, R4-2) are left for a later pass.
+
+Reviewed commit: 9023d8d451c8eee03d53d87ab762f793c07568d6
 
 Verdict: APPROVED
