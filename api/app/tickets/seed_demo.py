@@ -164,7 +164,7 @@ async def seed_demo_tickets(settings: Settings, extra: int = 0) -> list[tuple[Ti
             for demo in demos:
                 created = await create_ticket(pool, new_ticket(demo, now))
                 if demo.simulated_failure:
-                    ticket = await simulate_failure(pool, created.ticket, created.created)
+                    ticket = await simulate_failure(pool, created.ticket)
                 else:
                     ticket = await process_ticket(pool, agent, created.ticket.id)
                 results.append((ticket, created.created))
@@ -173,9 +173,10 @@ async def seed_demo_tickets(settings: Settings, extra: int = 0) -> list[tuple[Ti
         await pool.close()
 
 
-async def simulate_failure(pool: AsyncConnectionPool, ticket: Ticket, is_new: bool) -> Ticket:
-    """A new ticket becomes 'failed' without an agent run; an existing one is left alone."""
-    if not is_new:
+async def simulate_failure(pool: AsyncConnectionPool, ticket: Ticket) -> Ticket:
+    """A ticket still 'received' becomes 'failed' without an agent run. Any other state is
+    left alone, so a re-run changes nothing (and a half-finished earlier run is repaired)."""
+    if ticket.status != "received":
         return ticket
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
         await repository.mark_failed(conn, ticket.id, SIMULATED_ERROR)

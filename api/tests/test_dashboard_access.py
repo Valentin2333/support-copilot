@@ -2,7 +2,9 @@
 
 The route lists below are built from the app's own route table, so a new route is
 covered without anyone remembering to add it here: it must be public by name, signed
-(under /webhooks or /outbox), or protected by the dashboard token.
+(with the HMAC dependency, and under /webhooks or /outbox), or protected by the
+dashboard token. Anything that is not an API route (a mount, a plain Starlette route)
+fails unless it is one of FastAPI's documentation routes.
 
 Every request here is refused before any database work, so the app runs without its
 lifespan (no pool, no agent).
@@ -19,10 +21,12 @@ from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from starlette.applications import Starlette
 
 from app.auth import dashboard
 from app.auth.dashboard import (
     ACTOR_HEADER,
+    DASHBOARD_ACCESS,
     MAX_ACTOR_CHARS,
     NOT_CONFIGURED,
     UNAUTHORIZED,
@@ -33,7 +37,7 @@ from app.auth.dashboard import (
     token_matches,
 )
 from app.config import Settings
-from app.intake.signing import INVALID_SIGNATURE, RejectionLog, signed_headers
+from app.intake.signing import INVALID_SIGNATURE, RejectionLog, SignedJson, signed_headers
 from app.main import create_app
 from tests.dashboard import (
     ACTOR_HEADERS,
@@ -41,14 +45,22 @@ from tests.dashboard import (
     TEST_DASHBOARD_SECRET,
     TEST_DASHBOARD_TOKEN,
 )
-from tests.signed import TEST_KEY, TEST_OUTBOX_SECRET, TEST_WEBHOOK_SECRET, key_for
+from tests.signed import (
+    TEST_FORM_SECRET,
+    TEST_KEY,
+    TEST_OUTBOX_SECRET,
+    TEST_WEBHOOK_SECRET,
+    key_for,
+)
 
 UNREACHABLE_DATABASE_URL = "postgresql://nobody:nothing@127.0.0.1:1/nowhere"
 SAMPLE_ID = "8c0f6f4e-4f7a-4d36-9f55-2f0a5f0f9b0e"
 
 # The only routes anyone may call without a credential.
 PUBLIC_ROUTES = {("GET", "/health"), ("GET", "/health/ready")}
-# Routes under these prefixes are signed with HMAC (app/intake/signing.py).
+# Routes that are not API routes: FastAPI's documentation (not served in production).
+DOCS_PATHS = {"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
+# Routes under these prefixes must be signed with HMAC (app/intake/signing.py).
 SIGNED_PREFIXES = ("/webhooks/", "/outbox/")
 
 
@@ -58,6 +70,7 @@ def make_app(**changes: Any) -> FastAPI:
         "llm_mock": True,
         "webhook_secret": TEST_WEBHOOK_SECRET,
         "outbox_secret": TEST_OUTBOX_SECRET,
+        "test_form_secret": TEST_FORM_SECRET,
         "dashboard_api_token": TEST_DASHBOARD_SECRET,
     }
     app = create_app(Settings(**(settings | changes)))
@@ -66,26 +79,57 @@ def make_app(**changes: Any) -> FastAPI:
     return app
 
 
-def api_routes(app: FastAPI) -> list[tuple[str, str, Dependant]]:
-    """(method, path, dependencies) of every API route, routers included. The framework's
-    own documentation routes are not API routes; see the tests at the end."""
-    return [
-        (method, str(context.path), context.dependant)
-        for context in iter_route_contexts(app.routes)
-        if isinstance(context.original_route, APIRoute)
-        for method in sorted(context.methods or ())
-    ]
+def guards_of(dependant: Dependant) -> set[str]:
+    """Which credentials a route's dependency tree checks: 'token', 'signature' or both."""
+    found: set[str] = set()
+    pending = list(dependant.dependencies)
+    while pending:
+        dependency = pending.pop()
+        if dependency.call is require_dashboard_token:
+            found.add("token")
+        if isinstance(dependency.call, SignedJson):
+            found.add("signature")
+        pending.extend(dependency.dependencies)
+    return found
 
 
-def is_signed(path: str) -> bool:
-    return path.startswith(SIGNED_PREFIXES)
+def route_guards(app: FastAPI) -> tuple[dict[tuple[str, str], set[str]], list[str]]:
+    """Every API route (routers included) with its guards, and a problem for every other
+    route that is not an allowed documentation route."""
+    guards: dict[tuple[str, str], set[str]] = {}
+    others: list[str] = []
+    for context in iter_route_contexts(app.routes):
+        path = str(context.path)
+        route = context.original_route
+        if not isinstance(route, APIRoute):
+            if path not in DOCS_PATHS:
+                others.append(f"{path}: not an API route ({type(route).__name__})")
+            continue
+        for method in sorted(context.methods or ()):
+            guards[(method, path)] = guards_of(context.dependant)
+    return guards, others
 
 
-ALL_ROUTES = [(method, path) for method, path, _ in api_routes(make_app())]
-DASHBOARD_ROUTES = [
-    route for route in ALL_ROUTES if route not in PUBLIC_ROUTES and not is_signed(route[1])
-]
-SIGNED_ROUTES = [route for route in ALL_ROUTES if is_signed(route[1])]
+def route_problems(app: FastAPI) -> list[str]:
+    """Every route that is not exactly one of: public by name, signed (and under
+    /webhooks or /outbox), or protected by the dashboard token."""
+    guards, problems = route_guards(app)
+    for (method, path), found in guards.items():
+        if (method, path) in PUBLIC_ROUTES:
+            expected: set[str] = set()
+        elif path.startswith(SIGNED_PREFIXES):
+            expected = {"signature"}
+        else:
+            expected = {"token"}
+        if found != expected:
+            problems.append(f"{method} {path}: guarded by {sorted(found)}, not {sorted(expected)}")
+    return problems
+
+
+GUARDS, _ = route_guards(make_app())
+ALL_ROUTES = sorted(GUARDS)
+DASHBOARD_ROUTES = [route for route in ALL_ROUTES if GUARDS[route] == {"token"}]
+SIGNED_ROUTES = [route for route in ALL_ROUTES if GUARDS[route] == {"signature"}]
 
 
 def concrete(path: str) -> str:
@@ -107,20 +151,31 @@ def client() -> TestClient:
 # --- The route table -------------------------------------------------------------------
 
 
-def uses_dashboard_token(dependant: Dependant) -> bool:
-    pending = list(dependant.dependencies)
-    while pending:
-        dependency = pending.pop()
-        if dependency.call is require_dashboard_token:
-            return True
-        pending.extend(dependency.dependencies)
-    return False
-
-
 def test_every_route_is_public_signed_or_protected_by_the_dashboard_token() -> None:
-    for method, path, dependant in api_routes(make_app()):
-        expected = (method, path) not in PUBLIC_ROUTES and not is_signed(path)
-        assert uses_dashboard_token(dependant) == expected, f"{method} {path}"
+    assert route_problems(make_app()) == []
+    assert route_problems(make_app(app_env="production")) == []
+
+
+def test_the_guard_catches_unguarded_and_foreign_routes() -> None:
+    """Plants what the guard must catch, in a test-only app."""
+    app = make_app()
+
+    async def handler() -> dict[str, str]:
+        return {}
+
+    app.add_api_route("/outbox/unsigned", handler, methods=["POST"])
+    app.add_api_route("/tickets-export", handler, methods=["GET"])
+    app.add_api_route(
+        "/webhooks/by-token", handler, methods=["POST"], dependencies=[DASHBOARD_ACCESS]
+    )
+    app.mount("/static", Starlette())
+
+    problems = route_problems(app)
+
+    assert len(problems) == 4, problems
+    for planted in ("POST /outbox/unsigned", "GET /tickets-export", "POST /webhooks/by-token"):
+        assert any(problem.startswith(planted) for problem in problems), planted
+    assert any(problem.startswith("/static: not an API route") for problem in problems)
 
 
 def test_the_route_lists_are_not_empty() -> None:
@@ -128,7 +183,9 @@ def test_the_route_lists_are_not_empty() -> None:
     assert ("GET", "/tickets") in DASHBOARD_ROUTES
     assert ("POST", "/tickets/{ticket_id}/decision") in DASHBOARD_ROUTES
     assert ("GET", "/mock-shopify/orders/{number}") in DASHBOARD_ROUTES
+    assert ("GET", "/dashboard/config") in DASHBOARD_ROUTES
     assert ("POST", "/webhooks/email") in SIGNED_ROUTES
+    assert ("POST", "/webhooks/test-form") in SIGNED_ROUTES
     assert ("POST", "/outbox/claim") in SIGNED_ROUTES
     assert set(PUBLIC_ROUTES) <= set(ALL_ROUTES)
 
@@ -295,7 +352,9 @@ def test_liveness_is_public(client: TestClient) -> None:
         ("%D0%98%D0%B2%D0%B0%D0%BD%20%D0%9F%D0%B5%D1%82%D1%80%D0%BE%D0%B2", "Иван Петров"),
         ("O%27Brien", "O'Brien"),
         ("a" * MAX_ACTOR_CHARS, "a" * MAX_ACTOR_CHARS),
-        ("staff", "staff"),
+        ("%EF%BC%A1na", "Ana"),  # a fullwidth A, NFKC-normalised
+        ("Staffan", "Staffan"),  # contains a reserved name, but is not one
+        ("Automne Dupont", "Automne Dupont"),
     ],
 )
 def test_actor_names_that_are_accepted(raw: str, expected: str) -> None:
@@ -319,6 +378,18 @@ def test_actor_names_that_are_accepted(raw: str, expected: str) -> None:
         "%FF%FE",  # not UTF-8
         "policy_gate",  # the policy gate's own name
         "Policy_Gate",
+        "Policy Gate",
+        "policy-gate",
+        "p%D0%BElicy%20gate",  # a Cyrillic o
+        "staff",  # the placeholder of tickets decided before milestone 8
+        "STAFF",
+        "%EF%BC%B3%EF%BC%B4%EF%BC%A1%EF%BC%A6%EF%BC%A6",  # fullwidth STAFF
+        "Auto",
+        "a.u.t.o",
+        "System",
+        "Iv\u00e1n",  # not ASCII: the dashboard sends encodeURIComponent output
+        "a" * (MAX_ACTOR_CHARS * 12 + 1),  # longer than any 80 characters can encode to
+        "%61" * (MAX_ACTOR_CHARS + 1),  # 81 characters once decoded
     ],
 )
 def test_actor_names_that_are_refused(raw: str) -> None:
@@ -351,6 +422,16 @@ def test_an_unusable_actor_is_refused_without_echoing_it(client: TestClient, pat
     assert "injected" not in response.text
     [error] = response.json()["detail"]
     assert error["loc"] == ["header", ACTOR_HEADER]
+
+
+def test_an_over_long_actor_is_refused_without_echoing_it(client: TestClient) -> None:
+    url = f"/tickets/{SAMPLE_ID}/decision"
+    headers = {**AUTH_HEADERS, ACTOR_HEADER: "Q" * 2000}
+
+    response = client.post(url, json={"action": "approve"}, headers=headers)
+
+    assert response.status_code == 422
+    assert "QQQQ" not in response.text
 
 
 def test_the_token_is_checked_before_the_actor(client: TestClient) -> None:

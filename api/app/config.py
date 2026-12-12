@@ -51,13 +51,16 @@ class Settings(BaseSettings):
     langfuse_secret_key: SecretStr | None = None
     langfuse_host: str | None = None
 
-    # Signed endpoints (app/intake/signing.py). WEBHOOK_SECRET signs POST /webhooks/email;
-    # OUTBOX_SECRET signs the outbox (claim and result). Without a secret of at least 32
+    # Signed endpoints (app/intake/signing.py). WEBHOOK_SECRET signs POST /webhooks/email
+    # (n8n); OUTBOX_SECRET signs the outbox (claim and result). Without a secret of at least 32
     # characters its endpoints answer 503: unsigned requests are never accepted. Requests
     # whose timestamp is more than WEBHOOK_TOLERANCE_S away from now, or whose body is
     # larger than WEBHOOK_MAX_BODY_BYTES, are refused (both settings apply to all of them).
     webhook_secret: SecretStr | None = None
     outbox_secret: SecretStr | None = None
+    # Signs POST /webhooks/test-form, held by the dashboard's server only. Same rules, and
+    # it must differ from WEBHOOK_SECRET, OUTBOX_SECRET and DASHBOARD_API_TOKEN.
+    test_form_secret: SecretStr | None = None
     webhook_tolerance_s: int = Field(default=300, ge=1, le=3600)
     webhook_max_body_bytes: int = Field(default=256 * 1024, ge=1024, le=10 * 1024 * 1024)
     # How many tickets from the webhook the API processes with the agent at the same time.
@@ -68,10 +71,10 @@ class Settings(BaseSettings):
     # dashboard endpoint. Unset, shorter than 32 characters, or equal to WEBHOOK_SECRET or
     # OUTBOX_SECRET: those endpoints answer 503.
     dashboard_api_token: SecretStr | None = None
-    # Spend caps for the dashboard's test form: tickets with source 'test_form' that
-    # reached the API in the last hour and in the last 24 hours. At a cap the webhook
-    # answers 429 with Retry-After and creates nothing. 0 turns the test form off. Emails
-    # from n8n are never capped by these.
+    # Spend caps for the dashboard's test form (POST /webhooks/test-form): agent runs of
+    # test-form tickets (new tickets and reprocessing) in the last hour and the last 24
+    # hours. At a cap the API answers 429 with Retry-After and starts nothing. 0 turns the
+    # test form off (503). Emails from n8n are never capped by these.
     test_form_max_per_hour: int = Field(default=20, ge=0, le=10_000)
     test_form_max_per_day: int = Field(default=200, ge=0, le=100_000)
 

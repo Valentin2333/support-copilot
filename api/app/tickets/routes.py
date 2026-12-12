@@ -22,6 +22,7 @@ from app.agent.graph import AgentNodeError, TicketAgent
 from app.agent.schemas import Category, HumanDecision
 from app.auth.dashboard import DASHBOARD_ACCESS, DASHBOARD_RESPONSES, Actor
 from app.config import Settings
+from app.intake.routes import spend_cap_refusal
 from app.intake.runner import IntakeRunner
 from app.llm.embeddings import active_embedding_model
 from app.outbox import service as outbox
@@ -54,8 +55,13 @@ _UNAVAILABLE: Responses = {
 }
 _NOT_FOUND: Responses = {status.HTTP_404_NOT_FOUND: {"description": "No ticket with this id"}}
 _CONFLICT: Responses = {status.HTTP_409_CONFLICT: {"description": "Not awaiting approval"}}
-_REPROCESS_CONFLICT: Responses = {
-    status.HTTP_409_CONFLICT: {"description": "Not failed, or not from the webhook"}
+_REPROCESS_ERRORS: Responses = {
+    status.HTTP_409_CONFLICT: {"description": "Not failed, or not from the webhook"},
+    status.HTTP_429_TOO_MANY_REQUESTS: {"description": "Test form: a spend cap is reached"},
+    status.HTTP_503_SERVICE_UNAVAILABLE: {
+        "description": "Database unavailable, the API is shutting down, or the test form is "
+        "turned off"
+    },
 }
 _RETRY_CONFLICT: Responses = {
     status.HTTP_409_CONFLICT: {"description": "The reply is not failed or stuck"}
@@ -171,24 +177,35 @@ async def retry_reply(request: Request, ticket_id: UUID, actor: Actor) -> Ticket
 @router.post(
     "/{ticket_id}/reprocess",
     status_code=status.HTTP_202_ACCEPTED,
-    responses=_NOT_FOUND | _REPROCESS_CONFLICT | _UNAVAILABLE,
+    responses=_NOT_FOUND | _REPROCESS_ERRORS,
 )
 async def reprocess(request: Request, ticket_id: UUID, actor: Actor) -> Ticket:
     """Run the agent again on a failed ticket that came in through the webhook (n8n or
     the test form), for example after a model provider outage. It runs in the background,
     like a new email, with the API's model (a real one costs money); the ticket returned
-    is still 'failed'. The operator in X-Copilot-Actor is stored as `reprocessed_by`."""
+    is still 'failed'. The operator in X-Copilot-Actor is stored as `reprocessed_by`.
+
+    A test-form ticket's run counts against the test form's caps (429 or 503 like the
+    test form). While the API shuts down, the answer is 503 and nothing is recorded."""
+    runner: IntakeRunner = request.app.state.intake
+    if runner.is_closing:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, detail="the API is shutting down; try again"
+        )
+    caps = service.FormSpendCaps.from_settings(request.app.state.settings)
     try:
         ticket = await service.mark_for_reprocessing(
-            pool_of(request), ticket_id, requested_by=actor
+            pool_of(request), ticket_id, requested_by=actor, caps=caps
         )
     except service.TicketNotFound as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="ticket not found") from error
     except service.ReprocessNotAllowed as error:
         raise HTTPException(status.HTTP_409_CONFLICT, detail=str(error)) from error
+    except (service.FormTurnedOff, service.FormSpendCapReached) as error:
+        raise spend_cap_refusal(error) from error
     except (PoolTimeout, psycopg.Error) as error:
         raise database_unavailable(error) from error
-    runner: IntakeRunner = request.app.state.intake
+    # False when already scheduled: that run picks the ticket up, which is fine.
     runner.schedule(ticket.id)
     return ticket
 

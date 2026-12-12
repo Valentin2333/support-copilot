@@ -11,7 +11,14 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.agent.schemas import ApprovalReason, HumanDecision
+from app.agent.schemas import (
+    FIND_ORDERS_TOOL,
+    LOOKUP_ORDER_TOOL,
+    NO_ORDERS_RESULT,
+    ORDER_NOT_FOUND_RESULT,
+    ApprovalReason,
+    HumanDecision,
+)
 from app.config import Settings
 from app.main import create_app
 from app.tickets.models import NewTicket, TicketStatus, ToolCall, order_lookup_result
@@ -145,17 +152,21 @@ def lookup(tool: str, result: str) -> ToolCall:
     [
         ("received", [], [], None),
         ("processing", [], [], None),
-        ("auto_approved", [lookup("lookup_order", "#1042: paid, fulfilled")], [], "found"),
-        ("awaiting_approval", [lookup("lookup_order", "not found")], [], "not_found"),
-        ("awaiting_approval", [], ["order_not_found"], "not_looked_up"),
+        ("auto_approved", [lookup(LOOKUP_ORDER_TOOL, "#1042: paid, fulfilled")], [], "found"),
         (
             "awaiting_approval",
-            [lookup("lookup_order", "#1050: paid")],
+            [lookup(LOOKUP_ORDER_TOOL, ORDER_NOT_FOUND_RESULT)],
+            ["order_not_found"],
+            "not_found",
+        ),
+        (
+            "awaiting_approval",
+            [lookup(LOOKUP_ORDER_TOOL, "#1050: paid")],
             ["order_email_mismatch"],
             "email_mismatch",
         ),
-        ("auto_approved", [lookup("find_orders_by_email", "1 order(s)")], [], "found_by_email"),
-        ("awaiting_approval", [lookup("find_orders_by_email", "no orders")], [], "none_for_email"),
+        ("auto_approved", [lookup(FIND_ORDERS_TOOL, "1 order(s)")], [], "found_by_email"),
+        ("awaiting_approval", [lookup(FIND_ORDERS_TOOL, NO_ORDERS_RESULT)], [], "none_for_email"),
         ("auto_approved", [lookup("search_policies", "3 chunks")], [], "not_looked_up"),
         ("failed", [], [], None),
     ],

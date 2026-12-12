@@ -20,6 +20,8 @@ Order of checks: token configured (else 503), token present and right (else 401)
 import hashlib
 import hmac
 import logging
+import re
+import unicodedata
 from typing import Annotated, Any
 from urllib.parse import unquote
 
@@ -27,13 +29,14 @@ from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.agent.safety import normalize_for_matching
 from app.config import Settings
 from app.intake.signing import (
     MIN_SECRET_CHARS,
     SECRET_VARIABLES,
     RejectionLog,
+    configured_secret,
     route_template,
-    signing_secret,
 )
 from app.tickets.service import AUTO_DECIDER
 
@@ -47,8 +50,10 @@ ACTOR_HEADER = "X-Copilot-Actor"
 MAX_ACTOR_CHARS = 80
 # Percent-encoded UTF-8 can take up to 12 characters per decoded character.
 MAX_RAW_ACTOR_CHARS = MAX_ACTOR_CHARS * 12
-# Names the API itself writes to `decided_by`; no person may claim them.
-RESERVED_ACTORS = frozenset({AUTO_DECIDER})
+# Names no operator may use: the one the API writes for automatic approvals, the old
+# placeholder, and names that read as "the system did it". Compared by skeleton (see
+# `actor_skeleton`), so "Policy-Gate", "p\u043elicy gate" or "STAFF" are refused too.
+RESERVED_ACTORS = frozenset({AUTO_DECIDER, "policy gate", "staff", "auto", "system"})
 
 rejections = RejectionLog(reason="invalid dashboard token", log=logger)
 
@@ -64,14 +69,14 @@ bearer_scheme = HTTPBearer(
 
 def dashboard_token(settings: Settings) -> bytes | None:
     """The token as bytes, or None if it is unset, too short, or reuses a signing secret
-    (whoever holds WEBHOOK_SECRET or OUTBOX_SECRET must not be able to read the dashboard)."""
+    (whoever holds a signing secret must not be able to read the dashboard)."""
     configured = settings.dashboard_api_token
     if configured is None:
         return None
     token = configured.get_secret_value()
     if len(token) < MIN_SECRET_CHARS:
         return None
-    if token.encode() in (signing_secret(settings, key) for key in SECRET_VARIABLES):
+    if token in (configured_secret(settings, key) for key in SECRET_VARIABLES):
         return None
     return token.encode()
 
@@ -117,25 +122,41 @@ class InvalidActor(ValueError):
 
 
 def parse_actor(raw: str) -> str:
-    """The operator's display name from the header: percent-decoded UTF-8 (the dashboard
-    sends `encodeURIComponent(name)`, because header values cannot carry UTF-8), without
-    surrounding spaces, 1 to 80 printable characters, and not a name the API uses itself.
+    """The operator's display name from the header.
+
+    The raw value is ASCII (the dashboard sends `encodeURIComponent(name)`, because header
+    values cannot carry UTF-8) of at most MAX_RAW_ACTOR_CHARS. It is percent-decoded as
+    UTF-8, NFKC-normalised (fullwidth and other compatibility forms become plain
+    characters) and stripped, and must then be 1 to 80 printable characters whose
+    skeleton is not a reserved name.
 
     "Printable" excludes control characters, line breaks, tabs and invisible formatting
     characters such as bidirectional overrides, so a name can neither forge log lines
     nor display as something else.
     """
+    if not raw.isascii() or len(raw) > MAX_RAW_ACTOR_CHARS:
+        raise InvalidActor(f"must be percent-encoded and at most {MAX_ACTOR_CHARS} characters")
     try:
-        name = unquote(raw, errors="strict").strip()
+        decoded = unquote(raw, errors="strict")
     except UnicodeDecodeError as error:
         raise InvalidActor("must be percent-encoded UTF-8") from error
+    name = unicodedata.normalize("NFKC", decoded).strip()
     if not 1 <= len(name) <= MAX_ACTOR_CHARS:
         raise InvalidActor(f"must be 1 to {MAX_ACTOR_CHARS} characters")
     if not name.isprintable():
         raise InvalidActor("must not contain control or formatting characters")
-    if name.casefold() in {reserved.casefold() for reserved in RESERVED_ACTORS}:
+    if actor_skeleton(name) in RESERVED_SKELETONS:
         raise InvalidActor("is reserved")
     return name
+
+
+def actor_skeleton(name: str) -> str:
+    """What a name reads as: case-folded, Cyrillic and Greek look-alikes folded to Latin,
+    accents removed (the agent's own normaliser), then letters and digits only."""
+    return re.sub(r"[^a-z0-9]", "", normalize_for_matching(name))
+
+
+RESERVED_SKELETONS = frozenset(actor_skeleton(name) for name in RESERVED_ACTORS)
 
 
 async def require_actor(
@@ -143,8 +164,8 @@ async def require_actor(
         str,
         Header(
             alias=ACTOR_HEADER,
-            max_length=MAX_RAW_ACTOR_CHARS,
-            description="The signed-in operator's display name, percent-encoded UTF-8.",
+            description="The signed-in operator's display name, percent-encoded UTF-8 "
+            "(encodeURIComponent), at most 80 characters once decoded.",
         ),
     ],
 ) -> str:

@@ -500,6 +500,34 @@ async def test_list_filters_and_pagination(
     assert wildcard.items == []  # '%' is matched literally
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("order", ["newest", "oldest"])
+async def test_pagination_breaks_ties_on_received_at_by_id(
+    pool: AsyncConnectionPool, order: TicketOrder
+) -> None:
+    """Five tickets received at the same instant, two per page: each exactly once, in id
+    order (descending for newest first)."""
+    marker = "zq" + "".join(chr(ord("a") + int(digit, 16)) for digit in uuid4().hex[:10])
+    same_time = datetime(2026, 1, 1, tzinfo=UTC)
+    ids = []
+    for _ in range(5):
+        ticket = new_ticket(marker, "Same instant.", received_at=same_time)
+        ids.append((await service.create_ticket(pool, ticket)).ticket.id)
+
+    seen: list[UUID] = []
+    cursor: str | None = None
+    while True:
+        page = await service.list_tickets(
+            pool, TicketFilters(text=marker), limit=2, cursor=cursor, order=order
+        )
+        seen += [item.id for item in page.items]
+        cursor = page.next_cursor
+        if cursor is None:
+            break
+
+    assert seen == sorted(ids, key=str, reverse=order == "newest")
+
+
 def test_list_endpoint(prepared_database: Settings) -> None:
     # Letters only: the marker is also the sender's name, and the whole subject, so the
     # ticket-scope check recognises it as a name and the order-status tickets stay auto.

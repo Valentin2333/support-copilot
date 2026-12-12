@@ -20,6 +20,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from app.config import Settings
 from app.db import create_pool
+from app.intake.runner import IntakeRunner
 from app.llm.embeddings import MOCK_EMBEDDING_MODEL, embed_texts
 from app.main import create_app
 from app.orders.provider import SeedOrdersProvider
@@ -27,10 +28,10 @@ from app.rag.ingest import ingest_policies
 from app.tickets import service
 from app.tickets.models import NewTicket, TicketSource
 from app.tickets.seed_demo import DEMO_TICKETS, extra_demo_tickets, seed_demo_tickets
-from app.tickets.service import FormSpendCapReached, FormSpendCaps
+from app.tickets.service import FormSpendCapReached, FormSpendCaps, FormTurnedOff
 from tests.conftest import scratch_database
 from tests.dashboard import ACTOR_HEADERS, TEST_ACTOR, TEST_DASHBOARD_SECRET, dashboard_client
-from tests.signed import TEST_OUTBOX_SECRET, TEST_WEBHOOK_SECRET, signed_post
+from tests.signed import TEST_FORM_SECRET, TEST_OUTBOX_SECRET, TEST_WEBHOOK_SECRET, signed_post
 
 pytestmark = pytest.mark.integration
 
@@ -75,10 +76,11 @@ def new_ticket(source: TicketSource = "test_form", message_id: str | None = None
 
 
 async def age(pool: AsyncConnectionPool, ticket_id: UUID, minutes: int) -> None:
-    """Pretend the ticket reached the API `minutes` ago."""
+    """Pretend the ticket's agent runs started `minutes` ago."""
     async with pool.connection() as conn:
         await conn.execute(
-            "UPDATE tickets SET created_at = now() - make_interval(mins => %s) WHERE id = %s",
+            "UPDATE test_form_runs SET started_at = now() - make_interval(mins => %s) "
+            "WHERE ticket_id = %s",
             (minutes, ticket_id),
         )
 
@@ -139,7 +141,7 @@ async def test_the_daily_cap_counts_the_last_24_hours(pool: AsyncConnectionPool)
     assert 3590 <= refused.value.retry_after_s <= HOUR
 
     async with pool.connection() as conn:
-        await conn.execute("UPDATE tickets SET created_at = created_at - interval '2 hours'")
+        await conn.execute("UPDATE test_form_runs SET started_at = started_at - interval '2 hours'")
     assert (await service.create_capped_ticket(pool, new_ticket(), caps)).created
 
 
@@ -160,10 +162,11 @@ async def test_retry_after_is_the_longer_wait_when_both_caps_are_reached(
 
 @pytest.mark.asyncio
 async def test_a_cap_of_zero_turns_the_test_form_off(pool: AsyncConnectionPool) -> None:
-    with pytest.raises(FormSpendCapReached) as refused:
-        await service.create_capped_ticket(pool, new_ticket(), FormSpendCaps(0, 100))
+    for caps in (FormSpendCaps(0, 100), FormSpendCaps(100, 0)):
+        with pytest.raises(FormTurnedOff):
+            await service.create_capped_ticket(pool, new_ticket(), caps)
 
-    assert refused.value.retry_after_s == HOUR
+    assert await count_tickets(pool) == 0
 
 
 @pytest.mark.asyncio
@@ -205,17 +208,16 @@ async def test_concurrent_submissions_cannot_overshoot_the_cap(pool: AsyncConnec
 # --- Spend caps, through the webhook ---------------------------------------------------
 
 
-def email(source: str) -> dict[str, Any]:
+def email(**extra: str) -> dict[str, Any]:
     return {
         "message_id": f"<form-{uuid4()}@dashboard.example>",
         "from_email": "visitor@example.com",
         "subject": "Where is my order #1042?",
         "text": "Hi, when will order #1042 arrive?",
-        "source": source,
-    }
+    } | extra
 
 
-def test_the_webhook_answers_429_with_retry_after_at_the_cap(
+def test_the_test_form_answers_429_with_retry_after_at_the_cap(
     empty_database: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     scheduled: list[UUID] = []
@@ -224,22 +226,14 @@ def test_the_webhook_answers_429_with_retry_after_at_the_cap(
         scheduled.append(ticket_id)  # the cap is what is tested here, not the agent
 
     monkeypatch.setattr(service, "process_ticket", no_agent_run)
-    settings = Settings(
-        database_url=empty_database,
-        llm_mock=True,
-        app_env="test",
-        webhook_secret=TEST_WEBHOOK_SECRET,
-        outbox_secret=TEST_OUTBOX_SECRET,
-        dashboard_api_token=TEST_DASHBOARD_SECRET,
-        test_form_max_per_hour=1,
-        test_form_max_per_day=10,
-    )
+    settings = app_settings(empty_database, test_form_max_per_hour=1, test_form_max_per_day=10)
 
     with dashboard_client(create_app(settings)) as client:
-        accepted = signed_post(client, "/webhooks/email", email("test_form"))
-        refused = signed_post(client, "/webhooks/email", email("test_form"))
-        from_n8n = signed_post(client, "/webhooks/email", email("n8n"))
+        accepted = signed_post(client, "/webhooks/test-form", email())
+        refused = signed_post(client, "/webhooks/test-form", email())
+        from_n8n = signed_post(client, "/webhooks/email", email(source="n8n"))
         counts = client.get("/tickets/summary").json()
+        detail = client.get(f"/tickets/{accepted.json()['ticket_id']}").json()
         app: FastAPI = client.app  # type: ignore[assignment]
         client.portal.call(app.state.intake.wait_idle)  # type: ignore[union-attr]
 
@@ -250,6 +244,7 @@ def test_the_webhook_answers_429_with_retry_after_at_the_cap(
     assert from_n8n.status_code == 202  # n8n is never capped
     assert counts["total"] == 2
     assert len(scheduled) == 2
+    assert detail["source"] == "test_form"  # set by the endpoint, not the caller
 
 
 # --- GET /tickets/summary ---------------------------------------------------------------
@@ -340,6 +335,7 @@ def app_settings(database: str, **changes: Any) -> Settings:
         "app_env": "test",
         "webhook_secret": TEST_WEBHOOK_SECRET,
         "outbox_secret": TEST_OUTBOX_SECRET,
+        "test_form_secret": TEST_FORM_SECRET,
         "dashboard_api_token": TEST_DASHBOARD_SECRET,
     }
     return Settings(**(values | changes))
@@ -377,6 +373,100 @@ def test_a_failed_webhook_ticket_can_be_sent_back_to_the_agent(
     assert not_failed.status_code == 409
     assert "ticket is awaiting_approval" in not_failed.json()["detail"]
     assert missing.status_code == 404
+
+
+def test_reprocessing_a_test_form_ticket_counts_against_its_caps(
+    empty_database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def no_agent_run(pool: Any, agent: Any, ticket_id: UUID) -> None:
+        return None
+
+    with psycopg.connect(empty_database) as conn:
+        first, second = (insert_ticket(conn, "failed", source="test_form") for _ in range(2))
+        from_n8n = insert_ticket(conn, "failed", source="n8n")
+    monkeypatch.setattr(service, "process_ticket", no_agent_run)
+    settings = app_settings(empty_database, test_form_max_per_hour=1)
+
+    with dashboard_client(create_app(settings)) as client:
+        allowed = client.post(f"/tickets/{first}/reprocess", headers=ACTOR_HEADERS)
+        refused = client.post(f"/tickets/{second}/reprocess", headers=ACTOR_HEADERS)
+        uncapped = client.post(f"/tickets/{from_n8n}/reprocess", headers=ACTOR_HEADERS)
+        refused_detail = client.get(f"/tickets/{second}").json()
+    off = app_settings(empty_database, test_form_max_per_day=0)
+    with dashboard_client(create_app(off)) as client:
+        turned_off = client.post(f"/tickets/{second}/reprocess", headers=ACTOR_HEADERS)
+
+    assert allowed.status_code == 202
+    assert refused.status_code == 429
+    assert 3590 <= int(refused.headers["Retry-After"]) <= HOUR
+    assert refused_detail["reprocessed_by"] is None  # a refused reprocess records nothing
+    assert uncapped.status_code == 202  # n8n tickets are never capped
+    assert turned_off.status_code == 503
+    assert turned_off.json() == {"detail": "the test form is turned off"}
+    with psycopg.connect(empty_database) as conn:
+        runs = conn.execute("SELECT ticket_id FROM test_form_runs").fetchall()
+    assert [UUID(str(ticket_id)) for (ticket_id,) in runs] == [first]
+
+
+def test_reprocess_while_shutting_down_is_refused_and_records_nothing(
+    empty_database: str,
+) -> None:
+    with psycopg.connect(empty_database) as conn:
+        failed = insert_ticket(conn, "failed", source="n8n")
+
+    with dashboard_client(create_app(app_settings(empty_database))) as client:
+        app: FastAPI = client.app  # type: ignore[assignment]
+        client.portal.call(app.state.intake.close)  # type: ignore[union-attr]
+        response = client.post(f"/tickets/{failed}/reprocess", headers=ACTOR_HEADERS)
+        detail = client.get(f"/tickets/{failed}").json()
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "the API is shutting down; try again"}
+    assert detail["reprocessed_by"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_double_click_on_reprocess_runs_the_agent_once(
+    pool: AsyncConnectionPool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both clicks are accepted, but the runner and the atomic claim start one run."""
+    runs: list[UUID] = []
+
+    async def slow_run(pool: AsyncConnectionPool, agent: Any, claimed: Any) -> Any:
+        runs.append(claimed.id)
+        await asyncio.sleep(0.2)
+        return claimed
+
+    monkeypatch.setattr(service, "_run_agent", slow_run)
+    caps = FormSpendCaps(per_hour=10, per_day=10)
+    async with pool.connection() as conn:
+        cursor = await conn.execute(
+            "INSERT INTO tickets (message_id, customer_email, subject, body, source, "
+            "received_at, status, error) VALUES (%s, 'visitor@example.com', 'S', 'B', 'n8n', "
+            "now(), 'failed', 'agent run failed (Timeout)') RETURNING id",
+            (f"double-{uuid4()}",),
+        )
+        row = await cursor.fetchone()
+    assert row is not None
+    ticket_id = UUID(str(row[0]))
+    runner = IntakeRunner(pool, agent=None, max_concurrency=2)  # type: ignore[arg-type]
+
+    clicks = await asyncio.gather(
+        *(
+            service.mark_for_reprocessing(pool, ticket_id, requested_by=TEST_ACTOR, caps=caps)
+            for _ in range(2)
+        )
+    )
+    for ticket in clicks:
+        runner.schedule(ticket.id)
+    # Even two runs started side by side (two API instances) claim the ticket only once.
+    await asyncio.gather(
+        *(service.process_ticket(pool, None, ticket_id) for _ in range(2))  # type: ignore[arg-type]
+    )
+    await runner.wait_idle()
+    await runner.close()
+
+    assert runs == [ticket_id]
 
 
 # --- GET /dashboard/config --------------------------------------------------------------
@@ -426,6 +516,8 @@ def test_extra_demo_tickets_are_varied_deterministic_and_idempotent(database: st
     assert max(len(ticket.body) for ticket in extra) > 1000  # a long email
     failed = [ticket for ticket in extra if ticket.status == "failed"]
     assert all("simulated" in (ticket.error or "") for ticket in failed)
+    # Demo tickets are never emailed, so no reply delivery state ever appears.
+    assert {ticket.reply_status for ticket in extra} == {"none"}
     # The same index is always the same email.
     assert extra_demo_tickets(3, SeedOrdersProvider().all_orders()) == extra_demo_tickets(
         3, SeedOrdersProvider().all_orders()

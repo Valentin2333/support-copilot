@@ -126,16 +126,16 @@ _JSONB_COLUMNS = frozenset({"order_snapshot", "citations", "tool_calls", "approv
 # concurrent requests. Any constant works; see app/migrate.py for the others.
 CAPPED_INTAKE_LOCK_ID = 7_301_007
 
-# Counted by created_at (set by the database when the ticket reached the API), never by
-# received_at, which the caller chooses. Served by tickets_test_form_created_idx.
+# Agent runs of test-form tickets (new and reprocessed), from test_form_runs (migration
+# 0007). Its started_at is set by the database, never by the caller.
 FORM_USAGE_SQL = """
-SELECT count(*) FILTER (WHERE created_at > now() - interval '1 hour') AS last_hour,
-       min(created_at) FILTER (WHERE created_at > now() - interval '1 hour') AS oldest_last_hour,
+SELECT count(*) FILTER (WHERE started_at > now() - interval '1 hour') AS last_hour,
+       min(started_at) FILTER (WHERE started_at > now() - interval '1 hour') AS oldest_last_hour,
        count(*) AS last_day,
-       min(created_at) AS oldest_last_day,
+       min(started_at) AS oldest_last_day,
        now() AS now
-FROM tickets
-WHERE source = %(source)s AND created_at > now() - interval '24 hours'
+FROM test_form_runs
+WHERE started_at > now() - interval '24 hours'
 """
 
 COUNT_BY_STATUS_SQL = """
@@ -282,21 +282,13 @@ async def update_ticket(conn: AsyncConnection, ticket_id: UUID, values: dict[str
     await conn.execute(query, {**params, "id": ticket_id})
 
 
-async def mark_for_reprocessing(
-    conn: AsyncConnection, ticket_id: UUID, sources: Sequence[str], requested_by: str
-) -> Ticket | None:
-    """Record who asked to run a failed ticket again. None unless the ticket is 'failed'
-    and from one of `sources`; the check and the update are one statement."""
-    query = sql.SQL(
-        """
-        UPDATE tickets
-        SET reprocessed_by = %(by)s, reprocessed_at = now(), updated_at = now()
-        WHERE id = %(id)s AND status = 'failed' AND source = ANY(%(sources)s)
-        RETURNING {columns}
-        """
-    ).format(columns=_DETAIL_SQL)
-    params = {"id": ticket_id, "sources": list(sources), "by": requested_by}
-    return await _fetch_ticket(conn, query, params)
+async def mark_for_reprocessing(conn: AsyncConnection, ticket_id: UUID, requested_by: str) -> None:
+    """Record who asked to run a failed ticket again, and when."""
+    await conn.execute(
+        "UPDATE tickets SET reprocessed_by = %(by)s, reprocessed_at = now(), updated_at = now() "
+        "WHERE id = %(id)s",
+        {"id": ticket_id, "by": requested_by},
+    )
 
 
 async def mark_failed(conn: AsyncConnection, ticket_id: UUID, error: str) -> None:
@@ -327,13 +319,17 @@ async def lock_capped_intake(conn: AsyncConnection) -> None:
     await conn.execute("SELECT pg_advisory_xact_lock(%s)", (CAPPED_INTAKE_LOCK_ID,))
 
 
-async def form_usage(conn: AsyncConnection, source: TicketSource) -> FormUsage:
+async def form_usage(conn: AsyncConnection) -> FormUsage:
     async with conn.cursor(row_factory=dict_row) as cur:
-        await cur.execute(FORM_USAGE_SQL, {"source": source})
+        await cur.execute(FORM_USAGE_SQL)
         row = await cur.fetchone()
     if row is None:  # an aggregate always returns one row
         raise RuntimeError("the usage query returned no row")
     return FormUsage(**row)
+
+
+async def record_form_run(conn: AsyncConnection, ticket_id: UUID) -> None:
+    await conn.execute("INSERT INTO test_form_runs (ticket_id) VALUES (%s)", (ticket_id,))
 
 
 async def count_by_status(conn: AsyncConnection, stuck_after_minutes: int) -> list[StatusCount]:

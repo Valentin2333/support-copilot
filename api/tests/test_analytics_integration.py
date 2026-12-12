@@ -59,7 +59,7 @@ async def pool(settings: Settings) -> AsyncIterator[AsyncConnectionPool]:
     await connection_pool.open(wait=True)
     try:
         async with connection_pool.connection() as conn:
-            await conn.execute("TRUNCATE weekly_reports, llm_calls, tickets")
+            await conn.execute("TRUNCATE weekly_reports, llm_calls, test_form_runs, tickets")
         yield connection_pool
     finally:
         await connection_pool.close()

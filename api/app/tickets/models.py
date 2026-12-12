@@ -7,7 +7,14 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
-from app.agent.schemas import ApprovalReason, Category
+from app.agent.schemas import (
+    FIND_ORDERS_TOOL,
+    LOOKUP_ORDER_TOOL,
+    NO_ORDERS_RESULT,
+    ORDER_NOT_FOUND_RESULT,
+    ApprovalReason,
+    Category,
+)
 
 TicketStatus = Literal[
     "received",
@@ -222,12 +229,12 @@ def order_lookup_result(
     if status in ("received", "processing"):
         return None
     tools = {call.tool: call for call in tool_calls}
-    if "lookup_order" in tools:
-        if "order_not_found" in reasons or tools["lookup_order"].result == "not found":
+    if LOOKUP_ORDER_TOOL in tools:
+        if tools[LOOKUP_ORDER_TOOL].result == ORDER_NOT_FOUND_RESULT:
             return "not_found"
         return "email_mismatch" if "order_email_mismatch" in reasons else "found"
-    if "find_orders_by_email" in tools:
-        no_orders = tools["find_orders_by_email"].result == "no orders"
+    if FIND_ORDERS_TOOL in tools:
+        no_orders = tools[FIND_ORDERS_TOOL].result == NO_ORDERS_RESULT
         return "none_for_email" if no_orders else "found_by_email"
     # A failed run may have stopped before the lookup: then nothing is known.
     return None if status == "failed" else "not_looked_up"

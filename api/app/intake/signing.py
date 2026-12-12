@@ -5,9 +5,11 @@ Every signed request carries two headers:
     X-Copilot-Timestamp: 1765450800          (unix seconds)
     X-Copilot-Signature: v1=<lowercase hex>  (HMAC-SHA256 with the endpoint's secret)
 
-Two secrets, one per caller role: WEBHOOK_SECRET signs `POST /webhooks/email` (n8n and,
-from milestone 8, the dashboard's server); OUTBOX_SECRET signs the outbox endpoints
-(n8n only). Whoever can only create tickets cannot read or settle the outbox.
+One secret per caller role: WEBHOOK_SECRET signs `POST /webhooks/email` (n8n only);
+OUTBOX_SECRET signs the outbox endpoints (n8n only); TEST_FORM_SECRET signs
+`POST /webhooks/test-form` (the dashboard's server only, docs/adr/0007). Whoever can only
+create tickets cannot read or settle the outbox, and the dashboard's server cannot pose
+as n8n.
 
 The signature covers, byte for byte:
 
@@ -18,7 +20,8 @@ and path means a captured request cannot be replayed against another endpoint; t
 timestamp window limits how long it can be replayed at all.
 
 Routes use `signed_json(Model, key)` (the verified body parsed with Pydantic) as a
-dependency. The order of checks is fixed: secret
+dependency; it is a `SignedJson` instance, so tests can find it in a route's
+dependencies. The order of checks is fixed: secret
 configured (else 503), body size (413), signature and timestamp (401), payload (422).
 The body is never parsed before the signature is verified.
 """
@@ -28,7 +31,6 @@ import hmac
 import logging
 import re
 import time
-from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
 from fastapi import HTTPException, Request, status
@@ -48,8 +50,12 @@ _TIMESTAMP_SHAPE = re.compile(r"[0-9]{1,12}")
 _SIGNATURE_SHAPE = re.compile(r"v1=([0-9a-f]{64})")
 
 # Which secret signs an endpoint: WEBHOOK_SECRET or OUTBOX_SECRET.
-SigningKey = Literal["webhook", "outbox"]
-SECRET_VARIABLES: dict[SigningKey, str] = {"webhook": "WEBHOOK_SECRET", "outbox": "OUTBOX_SECRET"}
+SigningKey = Literal["webhook", "outbox", "test_form"]
+SECRET_VARIABLES: dict[SigningKey, str] = {
+    "webhook": "WEBHOOK_SECRET",
+    "outbox": "OUTBOX_SECRET",
+    "test_form": "TEST_FORM_SECRET",
+}
 
 INVALID_SIGNATURE = "invalid signature"
 TOO_LARGE = "request body is too large"
@@ -59,15 +65,38 @@ class InvalidSignature(Exception):
     """Any signature problem. Deliberately says nothing about which check failed."""
 
 
+def configured_secret(settings: Settings, key: SigningKey) -> str | None:
+    """The raw configured value, whatever its length."""
+    secrets = {
+        "webhook": settings.webhook_secret,
+        "outbox": settings.outbox_secret,
+        "test_form": settings.test_form_secret,
+    }
+    value = secrets[key]
+    return value.get_secret_value() if value is not None else None
+
+
 def signing_secret(settings: Settings, key: SigningKey) -> bytes | None:
-    """The secret as bytes, or None if it is unset or too short to be safe."""
-    configured = settings.webhook_secret if key == "webhook" else settings.outbox_secret
-    if configured is None:
+    """The secret as bytes, or None if it is unset or too short to be safe. The test-form
+    secret is also refused when it equals any other credential: the dashboard's server
+    holds it, and it must not open anything n8n or the dashboard token can."""
+    secret = configured_secret(settings, key)
+    if secret is None or len(secret) < MIN_SECRET_CHARS:
         return None
-    secret = configured.get_secret_value()
-    if len(secret) < MIN_SECRET_CHARS:
+    if key == "test_form" and secret in other_credentials(settings):
         return None
     return secret.encode()
+
+
+def other_credentials(settings: Settings) -> set[str]:
+    """WEBHOOK_SECRET, OUTBOX_SECRET and DASHBOARD_API_TOKEN, as configured."""
+    token = settings.dashboard_api_token
+    values = [
+        configured_secret(settings, "webhook"),
+        configured_secret(settings, "outbox"),
+        token.get_secret_value() if token is not None else None,
+    ]
+    return {value for value in values if value}
 
 
 def not_configured_message(key: SigningKey) -> str:
@@ -205,27 +234,31 @@ def route_template(request: Request) -> str:
     return str(getattr(request.scope.get("route"), "path_format", "unknown route"))
 
 
-def signed_json[ModelT: BaseModel](
-    model: type[ModelT], key: SigningKey
-) -> Callable[..., Awaitable[ModelT]]:
-    """FastAPI dependency factory: the body signed with the `key` secret, parsed and
-    validated as `model`.
+class SignedJson[ModelT: BaseModel]:
+    """FastAPI dependency: the body signed with the `key` secret, parsed and validated as
+    `model`.
 
     Invalid JSON or a payload that does not fit the model is a 422, in FastAPI's usual
     error format but without echoing the submitted values back.
     """
 
-    async def dependency(request: Request) -> ModelT:
-        body = await verified_body(request, key)
+    def __init__(self, model: type[ModelT], key: SigningKey) -> None:
+        self.model = model
+        self.key = key
+
+    async def __call__(self, request: Request) -> ModelT:
+        body = await verified_body(request, self.key)
         try:
-            return model.model_validate_json(body)
+            return self.model.model_validate_json(body)
         except ValidationError as error:
             errors = error.errors(include_url=False, include_input=False, include_context=False)
             raise RequestValidationError(
                 [{**item, "loc": ("body", *item["loc"])} for item in errors]
             ) from None
 
-    return dependency
+
+def signed_json[ModelT: BaseModel](model: type[ModelT], key: SigningKey) -> SignedJson[ModelT]:
+    return SignedJson(model, key)
 
 
 def signed_endpoint_docs(model: type[BaseModel] | None = None) -> dict[str, Any]:

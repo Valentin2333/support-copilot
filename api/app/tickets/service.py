@@ -23,6 +23,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from app.agent.graph import AgentNodeError, AgentOutcome, NotAwaitingApproval, TicketAgent
 from app.agent.schemas import HumanDecision, TicketInput
+from app.config import Settings
 from app.llm.call_log import ticket_scope
 from app.tickets import repository
 from app.tickets.models import (
@@ -78,8 +79,12 @@ class ReprocessNotAllowed(RuntimeError):
     """Only a failed ticket that came in through the webhook can be run again."""
 
 
+class FormTurnedOff(RuntimeError):
+    """A test-form cap is 0: the test form is turned off."""
+
+
 class FormSpendCapReached(RuntimeError):
-    """The test form reached its hourly or daily cap; nothing was created."""
+    """The test form reached its hourly or daily cap; nothing was started."""
 
     def __init__(self, retry_after_s: int) -> None:
         super().__init__(f"the test form's limit is reached; retry in {retry_after_s} s")
@@ -88,10 +93,19 @@ class FormSpendCapReached(RuntimeError):
 
 @dataclass(frozen=True)
 class FormSpendCaps:
-    """TEST_FORM_MAX_PER_HOUR and TEST_FORM_MAX_PER_DAY (see app/config.py)."""
+    """TEST_FORM_MAX_PER_HOUR and TEST_FORM_MAX_PER_DAY (see app/config.py): agent runs of
+    test-form tickets, new or reprocessed, per rolling hour and per rolling 24 hours."""
 
     per_hour: int
     per_day: int
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> "FormSpendCaps":
+        return cls(per_hour=settings.test_form_max_per_hour, per_day=settings.test_form_max_per_day)
+
+    @property
+    def turned_off(self) -> bool:
+        return self.per_hour == 0 or self.per_day == 0
 
 
 async def create_ticket(pool: AsyncConnectionPool, new: NewTicket) -> CreateTicketResult:
@@ -111,20 +125,23 @@ async def create_capped_ticket(
 ) -> CreateTicketResult:
     """`create_ticket` for the dashboard's test form, within its spend caps.
 
-    A repeated message_id returns the existing ticket, as always, even at a cap: it
-    creates nothing and starts no new agent run. Otherwise, at a cap, FormSpendCapReached
-    is raised before anything is written. Submissions are serialised by an advisory lock
-    held until the insert commits, so concurrent requests cannot overshoot a cap.
+    With a cap of 0, FormTurnedOff. A repeated message_id returns the existing ticket, as
+    always, even at a cap: it creates nothing and starts no new agent run. Otherwise, at a
+    cap, FormSpendCapReached is raised before anything is written. Submissions are
+    serialised by an advisory lock held until the insert commits, so concurrent requests
+    cannot overshoot a cap.
     """
+    if caps.turned_off:
+        raise FormTurnedOff
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn, conn.transaction():
         await repository.lock_capped_intake(conn)
         existing = await repository.get_ticket_by_message_id(conn, new.message_id)
         if existing is not None:
             return CreateTicketResult(ticket=existing, created=False)
-        usage = await repository.form_usage(conn, new.source)
-        check_spend_caps(usage, caps)
+        check_spend_caps(await repository.form_usage(conn), caps)
         inserted = await repository.insert_ticket(conn, new)
         if inserted is not None:
+            await repository.record_form_run(conn, inserted.id)
             return CreateTicketResult(ticket=inserted, created=True)
         # Inserted meanwhile by an uncapped caller (n8n) with the same message_id.
         existing = await repository.get_ticket_by_message_id(conn, new.message_id)
@@ -134,8 +151,8 @@ async def create_capped_ticket(
 
 
 def check_spend_caps(usage: FormUsage, caps: FormSpendCaps) -> None:
-    """Raise FormSpendCapReached if one more ticket would go over a cap. Retry-After is
-    when the oldest counted ticket leaves the window: the soonest a slot can free up."""
+    """Raise FormSpendCapReached if one more run would go over a cap. Retry-After is when
+    the oldest counted run leaves the window: the soonest a slot can free up."""
     waits: list[int] = []
     if usage.last_hour >= caps.per_hour:
         waits.append(seconds_until_free(usage.oldest_last_hour, ONE_HOUR, usage.now))
@@ -146,8 +163,8 @@ def check_spend_caps(usage: FormUsage, caps: FormSpendCaps) -> None:
 
 
 def seconds_until_free(oldest: datetime | None, window: timedelta, now: datetime) -> int:
-    """Whole seconds (at least 1) until `oldest` is older than `window`. With no ticket
-    in the window (a cap of 0), the whole window."""
+    """Whole seconds (at least 1) until `oldest` is older than `window`; the whole window
+    if there is none (only possible with a cap of 0, which is refused earlier)."""
     if oldest is None:
         return int(window.total_seconds())
     return max(1, math.ceil((oldest + window - now).total_seconds()))
@@ -253,25 +270,39 @@ async def decide_ticket(
 
 
 async def mark_for_reprocessing(
-    pool: AsyncConnectionPool, ticket_id: UUID, *, requested_by: str
+    pool: AsyncConnectionPool, ticket_id: UUID, *, requested_by: str, caps: FormSpendCaps
 ) -> Ticket:
     """Check that a ticket may be run again (failed, from the webhook) and record who
-    asked. The caller then schedules it, like startup recovery does; `process_ticket`
-    claims it atomically, so asking twice never runs it twice."""
-    async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
-        marked = await repository.mark_for_reprocessing(
-            conn, ticket_id, sorted(WEBHOOK_SOURCES), requested_by
-        )
-        if marked is not None:
-            return marked
-        ticket = await _require_ticket(conn, ticket_id)
-    if ticket.status != "failed":
-        raise ReprocessNotAllowed(
-            f"only a failed ticket can be reprocessed (ticket is {ticket.status})"
-        )
-    raise ReprocessNotAllowed(
-        f"only tickets from the webhook can be reprocessed (source is {ticket.source})"
-    )
+    asked. A test-form ticket's run counts against the test form's caps, like a new one
+    (FormTurnedOff, FormSpendCapReached). The caller then schedules it, like startup
+    recovery does; `process_ticket` claims it atomically, so asking twice never runs it
+    twice."""
+    async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn, conn.transaction():
+        locked = await repository.lock_status(conn, ticket_id)
+        if locked is None:
+            raise TicketNotFound(str(ticket_id))
+        status, source = locked
+        if status != "failed":
+            raise ReprocessNotAllowed(
+                f"only a failed ticket can be reprocessed (ticket is {status})"
+            )
+        if source not in WEBHOOK_SOURCES:
+            raise ReprocessNotAllowed(
+                f"only tickets from the webhook can be reprocessed (source is {source})"
+            )
+        if source == "test_form":
+            await start_capped_run(conn, ticket_id, caps)
+        await repository.mark_for_reprocessing(conn, ticket_id, requested_by)
+        return await _require_ticket(conn, ticket_id)
+
+
+async def start_capped_run(conn: AsyncConnection, ticket_id: UUID, caps: FormSpendCaps) -> None:
+    """Count one more test-form run, or refuse it. Inside the caller's transaction."""
+    if caps.turned_off:
+        raise FormTurnedOff
+    await repository.lock_capped_intake(conn)
+    check_spend_caps(await repository.form_usage(conn), caps)
+    await repository.record_form_run(conn, ticket_id)
 
 
 async def _finished_outcome(agent: TicketAgent, ticket_id: UUID) -> AgentOutcome:

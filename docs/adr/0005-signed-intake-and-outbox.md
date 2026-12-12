@@ -24,7 +24,7 @@ signed bytes = "v1:" + timestamp + ":" + METHOD + ":" + path + ":" + raw body
 
 `METHOD` is upper case. `path` is the URL path without the query string, exactly as the API sees it (`/webhooks/email`, `/outbox/8c0f.../result`). The body is the raw bytes sent, so the sender must sign exactly what it sends (no re-serialising in between).
 
-**Two secrets, one per caller role.** `WEBHOOK_SECRET` signs `POST /webhooks/email` only. `OUTBOX_SECRET` signs `POST /outbox/claim` and `POST /outbox/{ticket_id}/result`. n8n holds both. The dashboard's server (milestone 8) will hold only `WEBHOOK_SECRET`: it can create tickets through the test form, but it cannot read the outbox (customer addresses and replies) or mark replies as sent. A leaked webhook secret therefore lets someone create tickets, not read or suppress outgoing mail. A request signed with the wrong one of the two secrets gets the same 401 as any other bad signature.
+**Two secrets, one per caller role.** `WEBHOOK_SECRET` signs `POST /webhooks/email` only. `OUTBOX_SECRET` signs `POST /outbox/claim` and `POST /outbox/{ticket_id}/result`. n8n holds both. The dashboard's server (milestone 8) will hold only `WEBHOOK_SECRET`: it can create tickets through the test form, but it cannot read the outbox (customer addresses and replies) or mark replies as sent. A leaked webhook secret therefore lets someone create tickets, not read or suppress outgoing mail. A request signed with the wrong one of the two secrets gets the same 401 as any other bad signature. (Changed by [ADR 0007](0007-dashboard-access.md): the test form got its own route, `POST /webhooks/test-form`, and its own `TEST_FORM_SECRET`, so the dashboard's server holds no n8n secret and `WEBHOOK_SECRET` is n8n's alone.)
 
 Why this shape:
 
@@ -53,7 +53,7 @@ We do not keep a nonce store. Within the window, a replay is either a no-op (ide
 
 ### Intake payload
 
-`POST /webhooks/email` takes `message_id`, `from_email`, `from_name`, `subject`, `text`, `received_at` and `source` (`n8n` or `test_form`). Everything in it ends up in the database, and some of it in the headers of the outgoing reply, so the checks reject (422) rather than repair:
+`POST /webhooks/email` takes `message_id`, `from_email`, `from_name`, `subject`, `text`, `received_at` and `source` (`n8n` or `test_form`; since [ADR 0007](0007-dashboard-access.md) only `n8n` is accepted here, and `POST /webhooks/test-form` takes the same fields without `source`). Everything in it ends up in the database, and some of it in the headers of the outgoing reply, so the checks reject (422) rather than repair:
 
 - `message_id`: angle brackets and surrounding whitespace are stripped, then only RFC 5322 msg-id characters are allowed (printable ASCII, no spaces, no `<` or `>`), 1 to 255 of them. It goes back out as `in_reply_to`, so a CR/LF in it would otherwise become header injection in n8n's outgoing mail.
 - `from_email`: a single plain address. No commas, semicolons, angle brackets, parentheses, square brackets, quotes, backslashes, control characters or bidirectional overrides (U+202A to U+202E, U+2066 to U+2069), so it cannot name extra recipients in a mail header or display as a different address.
