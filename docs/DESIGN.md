@@ -399,7 +399,7 @@ Role-based names. Tailwind defaults are removed (`--text-*: initial`), so only t
 
 ### 7.3 Rules
 
-- **Sub-headings (h3) inside a section or panel** (for example "Line items", "Shipments", "Refunds" in the Order section) use `text-body` at weight 600 (14 / 20 px), never anything smaller than body text (D-36). No new size is added.
+- **Sub-headings (h3) inside a section or panel** (for example "Line items", "Shipments", "Refunds" in the Order section) use `text-body` at weight 600 (14 / 20 px), never anything smaller than body text (D-36). No new size is added. This applies to sub-headings within a panel's content only; a panel's own title (for example a chart panel's title, even when it is an h3 under a page h2) stays `text-heading` (D-42).
 - **Tabular figures** (`font-variant-numeric: tabular-nums`) on every number in tables, KPIs, money, confidence, times and counts.
 - Numbers in tables are right-aligned; text is left-aligned.
 - Line length: reading blocks (email, draft, policy text) max `--container-reading` (42rem, about 70 to 75 characters at 16 px).
@@ -467,6 +467,7 @@ Base unit 4 px (`--spacing: 0.25rem`, Tailwind's default multiplier). The dense 
 | `grid-cols-aside` | `minmax(0, 1fr) var(--size-aside)` | Main column + aside (test email at >= 1280 px) |
 | `short:` | `@media (max-height: 30rem)` (480 px) | Decision bar stops being sticky (13) |
 | `tall:` | `@media (min-height: 37.5rem)` (600 px) | Sign-in panel is vertically centered (21.1) |
+| `keys:` | `@media (min-width: 80rem) and (pointer: fine)` | `Kbd` hints and key mentions in tooltips (22.4, D-35, D-41) |
 
 New sizes, utilities or variants follow the same path: add them here first, then in `globals.css`.
 
@@ -1082,6 +1083,8 @@ Replaces the slip at the top of a decided ticket: a `surface` block with a 1 px 
 
 "(edited)" appears only when `decision_action = edit`. A rejected ticket never shows "Final reply".
 
+**"AI-generated" tag (D-43):** shown beside the reply heading whenever the text displayed is the unchanged AI draft: awaiting approval, approved as drafted, rejected, failed with a draft. Not shown on an edited reply (a person changed it) or an auto-approved reply (composed by code from verified facts). Text revealed by the "Show original AI draft" / "Show AI draft" disclosures needs no extra tag, since the disclosure label already says it is the AI draft. The AI analysis section keeps its own tag in every state.
+
 **Automatic vs human decisions come from `decision_action`, never from `decided_by`** (D-23). `decision_action = auto` → "Auto-approved by the policy gate" and no person's name. `approve`, `edit`, `reject` → "by {decided_by}", the operator's display name as text. The UI never compares `decided_by` with strings such as "policy gate", "auto" or "system" to decide how a decision is labelled or styled; a human decision is always shown as human.
 
 ---
@@ -1285,7 +1288,7 @@ Actions: "Send a test email" (link) and "Dismiss".
 
 **Header:** h1 "Stats", context "Last {n} days, UTC. Computed {time}." Window: segmented links 7 days, 14 days, 30 days, 90 days (`?days=`).
 
-**Live vs windowed figures (D-31).** A figure labelled "now" is always the live count from `GET /tickets/summary`, the same source as the Inbox badge, so the two never disagree. Every other figure on this page belongs to the selected window, and the strip says so in its heading ("Tickets and decisions · last 7 days"). No windowed figure uses the word "now".
+**Live vs windowed figures (D-31).** A figure labelled "now" is always the live count from `GET /tickets/summary`, the same source as the Inbox badge, so the two never disagree. Every other figure on this page belongs to the selected window, and the strip says so in its heading ("Tickets and decisions · last 7 days"). No windowed figure uses the word "now". The strip headings may be visually hidden h2s (D-40): sighted users get the window from the page header ("Last 7 days, UTC.") and the selected window control directly above the strips, and the only live figure says "now" in its own label. If a strip is ever placed away from the page header (for example on another page), its heading becomes visible.
 
 **KPI strip 1, "Tickets and decisions · last {n} days":** Needs approval now (live: `summary.by_status.awaiting_approval`; context "{approvals.pending} of them received in the last {n} days"; if the summary call fails, the label becomes "Needs approval, received in the last {n} days" with `approvals.pending`, never a windowed value labelled "now"); Tickets (total); Auto-approved (`auto_approval_rate`, context "{auto_approved} of {decided + pending}"); Approval rate (`approval_rate`, context "replies sent of decided tickets"); Edit rate; Rejection rate; Time to decision (`turnaround_p50_s` formatted as "1 h 12 min", context "p95 {…}").
 
@@ -1402,7 +1405,7 @@ Single-key shortcuts follow WCAG 2.1.4: they are **off while focus is in a text 
 | `r` | awaiting ticket | Reject (opens the dialog) |
 | `Ctrl/Cmd + Enter` | reply editor, dialogs, test form | Submit |
 
-Shortcuts appear in tooltips and as `Kbd` hints in the decision bar only when `(min-width: 1280px) and (pointer: fine)` both match (D-35). Below 1280 px, and on any coarse pointer whatever the width, no key caps are shown in the bar and tooltips do not mention keys; `aria-keyshortcuts` stays on the controls.
+Shortcuts appear in tooltips and as `Kbd` hints in the decision bar only when `(min-width: 1280px) and (pointer: fine)` both match (D-35), implemented once as the `keys:` custom variant (section 8, D-41); components use `keys:` rather than repeating the media query. Below 1280 px, and on any coarse pointer whatever the width, no key caps are shown in the bar and tooltips do not mention keys; `aria-keyshortcuts` stays on the controls.
 
 ### 22.5 Pointer, zoom and preferences
 
@@ -1555,7 +1558,12 @@ Every resolved conflict between skill output, other skills, agents and repositor
 | D-38 | Failed-replies notice is one line linking to the All view; the orientation notice starts collapsed below 768 px | Review m11 and m15: no path to the failed tickets; notices pushed the queue below the fold at 375 px | Rows now carry `reply_status` (G-4 partly resolved), so the link plus the "Send failed" badge finds them. Spec in 12.1 and 21.2. **Frontend change.** | design reviewer via orchestrator; decided by ui-ux-architect |
 | D-39 | No focus ring on script-only focus targets (`tabindex="-1"` headings and dialog titles); every tab-order element keeps it | Review o6: a petrol ring around a dialog title reads like a text field; v1 required the ring on everything focused | WCAG 2.4.7 concerns keyboard-operable components; these headings are not operable and are still announced. The error summary keeps its border as the marker. Spec in 22.2. **Frontend change.** | design reviewer via orchestrator; decided by ui-ux-architect |
 
-Agent conflicts raised so far: D-18 (Frontend Design), D-21 to D-23 (API review corrections), D-24 to D-30 (frontend build departures), D-31 to D-39 (design review, 6f3c397).
+| D-40 | **Accepted.** KPI strip headings on Stats are visually hidden h2s | D-31 said the strip "says so in its heading" without saying the heading is visible | The window is visible right above the strips (page header + window control), and the one live figure is labelled "now"; a second visible window label would repeat it. Visible again if a strip ever moves away from that header. | frontend engineer via orchestrator; accepted by ui-ux-architect |
+| D-41 | **Accepted.** `keys:` custom variant (`(min-width: 80rem) and (pointer: fine)`) gates key caps and key mentions | Not named in v1 | Recorded in section 8 and 22.4; the single place for that media query. | frontend engineer via orchestrator; accepted by ui-ux-architect |
+| D-42 | **Confirmed.** Chart panel titles stay `text-heading` even as h3 | D-36 could be read as "every h3 is 14 px" | D-36 covers sub-headings inside a panel's content; a panel's own title is a panel title (7.2). Clarified in 7.3. | frontend engineer via orchestrator; confirmed by ui-ux-architect |
+| D-43 | **Accepted.** "AI-generated" tag on the reply only when the shown text is the unchanged AI draft | v1 tagged the "AI draft" heading only; D-32 added outcome headings without saying where the tag goes | Labels AI text truthfully (skill `ux` "AI disclaimer"): untagged edited replies are a person's, auto-composed replies are code's. Spec in 16.5. | frontend engineer via orchestrator; accepted by ui-ux-architect |
+
+Agent conflicts raised so far: D-18 (Frontend Design), D-21 to D-23 (API review corrections), D-24 to D-30 (frontend build departures), D-31 to D-39 (design review, 6f3c397), D-40 to D-43 (frontend questions after b504dcc).
 
 ---
 
@@ -1567,3 +1575,4 @@ Agent conflicts raised so far: D-18 (Frontend Design), D-21 to D-23 (API review 
 | 2026-12-12 | API review corrections on top of a994705: sign-in name 1 to 80 characters with reserved-name errors (D-21); test form's own route and secret (D-22); automatic decisions from `decision_action` only (D-23). | ui-ux-architect |
 | 2026-12-12 | Frontend build departures decided (built at 384671f): accepted D-24 to D-28 and D-30 (with a title fix), rejected D-29 (one note per decision). G-6 demo flag and G-10 resolved; G-14 (report state) and G-15 (source filter) added. | ui-ux-architect |
 | 2026-12-12 | Spec changes from the design review (6f3c397): D-31 to D-39 (live "now" counts, reply headings by outcome, line totals, stuck-processing notice, key hints on fine pointers only, h3 size, validation timing, notices, focus on script targets); clarified reason order within groups, horizontal bar baseline, empty delivery copy. G-2 and G-5 resolved, G-4 partly. | ui-ux-architect |
+| 2026-12-12 | Frontend questions after b504dcc: D-40 hidden strip headings accepted, D-41 `keys:` variant recorded, D-42 panel titles stay `text-heading`, D-43 AI-generated tag rule. No code changes required. | ui-ux-architect |
