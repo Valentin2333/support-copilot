@@ -70,7 +70,23 @@ describe("safeNextPath", () => {
     ["/\\evil.example", "/inbox"],
     ["/sign-in?next=/x", "/inbox"],
     ["/api/tickets", "/inbox"],
-  ])("%s becomes %s", (input, expected) => {
+    ["/inbox?view=all#top", "/inbox?view=all#top"],
+    // Tabs and newlines are dropped by URL parsers: "/\t/evil" would become "//evil".
+    ["/\t/evil.example", "/inbox"],
+    ["/\n/evil.example", "/inbox"],
+    ["/\r/evil.example", "/inbox"],
+    ["/\u0000/evil.example", "/inbox"],
+    ["/\u007f/evil.example", "/inbox"],
+    ["\t//evil.example", "/inbox"],
+    ["/\\/evil.example", "/inbox"],
+    // Percent-encoded control characters stay encoded: still a path on this site.
+    ["/%09/evil.example", "/%09/evil.example"],
+    ["/%2F%2Fevil.example", "/%2F%2Fevil.example"],
+    // Dot segments resolve on this site, never off it.
+    ["/../../evil.example", "/evil.example"],
+    ["/x/../sign-in", "/inbox"],
+    [`/${"a".repeat(2000)}`, "/inbox"],
+  ])("%j becomes %s", (input, expected) => {
     expect(safeNextPath(input)).toBe(expected);
   });
 });

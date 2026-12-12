@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { checkDisplayName, safeNextPath } from "@/lib/display-name";
 import { dashboardPassword, sessionSecret } from "@/lib/server/env";
-import { limitSignIn } from "@/lib/server/limits";
+import { signInGate } from "@/lib/server/limits";
 import { startSession } from "@/lib/server/session";
 
 export type SignInState = {
@@ -40,7 +40,10 @@ export async function signIn(_previous: SignInState, formData: FormData): Promis
   const expected = dashboardPassword();
   if (!expected || !sessionSecret()) return { name: rawName, errors: {}, notice: "not_configured" };
 
-  const limit = await limitSignIn();
+  // Only wrong passwords count against the budget. Check, compare and record run with no
+  // await in between, so parallel guesses cannot slip past the check together.
+  const gate = await signInGate();
+  const limit = gate.check();
   if (!limit.ok)
     return { name: rawName, errors: {}, notice: "rate_limited", retryAfterS: limit.retryAfterS };
 
@@ -49,6 +52,7 @@ export async function signIn(_previous: SignInState, formData: FormData): Promis
   if (!name.ok) errors.name = name.message;
   if (!password) errors.password = "Enter the team password.";
   else if (!passwordMatches(expected, password)) {
+    gate.recordFailure();
     errors.password = "That password is not right. Check it with your team lead.";
   }
   if (!name.ok || errors.password) return { name: rawName, errors };

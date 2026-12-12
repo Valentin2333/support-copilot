@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "@/app/actions/session";
 import { cn } from "@/components/ui/cn";
+import { clearReplyDrafts } from "@/lib/reply-drafts";
 import { InboxCount } from "./inbox-count";
 
 const ITEMS = [
@@ -63,7 +64,8 @@ export function AccountBlock({ name }: { name: string }) {
       <p className="truncate px-3 text-small text-fg-secondary" title={name}>
         Signed in as <span className="font-medium text-fg">{name}</span>
       </p>
-      <form action={signOut}>
+      {/* Unsent reply edits stay in this browser tab until sign-out clears them. */}
+      <form action={signOut} onSubmit={() => clearReplyDrafts(window.sessionStorage)}>
         <button
           type="submit"
           className="color-motion flex h-control w-full items-center gap-3 rounded-md px-3 text-body text-fg-secondary hover:bg-surface-hover-canvas hover:text-fg pointer-coarse:min-h-touch"

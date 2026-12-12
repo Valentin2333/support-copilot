@@ -101,6 +101,7 @@ services:
       DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:-}
       SESSION_SECRET: ${SESSION_SECRET:-}
       DEMO_MODE: ${DEMO_MODE:-false}
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:

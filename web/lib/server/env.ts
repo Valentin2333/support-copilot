@@ -1,4 +1,5 @@
 import "server-only";
+import { parseTrustedHops } from "@/lib/client-address";
 import { isUsableSecret } from "@/lib/session-token";
 import { MIN_WEBHOOK_SECRET_CHARS } from "@/lib/webhook-signing";
 
@@ -39,4 +40,12 @@ export function testFormSecret(): string | null {
 export function demoMode(): { enabled: boolean; password: string | null } {
   const enabled = process.env.DEMO_MODE === "true";
   return { enabled, password: enabled ? dashboardPassword() : null };
+}
+
+/**
+ * How many reverse proxies we run in front of the dashboard, each appending the address it
+ * saw to X-Forwarded-For (0 = none: the header is ignored). See lib/client-address.ts.
+ */
+export function trustedProxyHops(): number {
+  return parseTrustedHops(process.env.TRUSTED_PROXY_HOPS);
 }

@@ -98,7 +98,7 @@ The test-form caps bound how many tickets visitors can create, not what they cos
 
 - **A global LLM spend cap**: a daily budget in dollars across every caller, checked against `llm_calls.cost_usd` before each real call, refusing (or falling back to mock mode) once spent, with a daily reset at a fixed UTC hour. Per-ticket costs vary with retries and fallbacks (ADR 0004), so a ticket count alone does not bound spend.
 - A visible demo flag in the dashboard, so visitors know replies are never emailed (test-form replies never are; see ADR 0005).
-- Rate limiting of the dashboard's own sign-in and form endpoints in Next.js, per visitor; the API's caps are global by design and one visitor can still use them all.
+- Per-visitor limits that hold on the public host. The dashboard now rate-limits its own sign-in, decisions and test form in Next.js (ADR 0008), per client address when `TRUSTED_PROXY_HOPS` names the proxies in front of it and as overall caps otherwise. The demo host must run a reverse proxy that appends the client address to `X-Forwarded-For` and set `TRUSTED_PROXY_HOPS` to match; the counters are in memory, so one dashboard instance only. The API's own caps stay global by design.
 - Hosting with the API on a private network, reachable only from the dashboard's server and n8n.
 
 ## Consequences

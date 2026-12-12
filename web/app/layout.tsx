@@ -11,6 +11,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   colorScheme: "light",
+  // Metadata cannot read CSS variables: this is the value of --p-neutral-50 (the canvas token in
+  // app/globals.css). Keep the two in step.
   themeColor: "#f6f6f3",
 };
 

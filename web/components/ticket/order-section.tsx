@@ -12,6 +12,7 @@ import {
 } from "@/lib/labels";
 import { multiplyAmount } from "@/lib/money";
 import type { OrderLookup, OrderSnapshot } from "@/lib/schemas";
+import { isWebUrl } from "@/lib/url";
 import { Section } from "./section";
 
 /** The order the agent looked up (DESIGN 21.3 section 4), from `order_snapshot`. */
@@ -128,7 +129,7 @@ export function OrderSection({
                   )}
                 </Fact>
               ) : null}
-              {shipment.tracking_url ? (
+              {isWebUrl(shipment.tracking_url) ? (
                 <Fact label="Tracking page">
                   <a
                     href={shipment.tracking_url}
@@ -140,6 +141,16 @@ export function OrderSection({
                     <ArrowSquareOut size={16} aria-hidden="true" />
                     <span className="sr-only">(opens in a new tab)</span>
                   </a>
+                </Fact>
+              ) : shipment.tracking_url ? (
+                // Not an http(s) URL: shown as text, never as a link.
+                <Fact label="Tracking page">
+                  <span
+                    data-testid="tracking-url-text"
+                    className="font-mono text-small wrap-anywhere"
+                  >
+                    {shipment.tracking_url}
+                  </span>
                 </Fact>
               ) : null}
             </dl>

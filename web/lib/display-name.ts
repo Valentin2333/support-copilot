@@ -96,9 +96,34 @@ export function checkDisplayName(raw: string): NameCheck {
   return { ok: true, name };
 }
 
-/** Only same-site paths are allowed as the post-sign-in destination. */
+const DEFAULT_NEXT = "/inbox";
+const MAX_NEXT_CHARS = 2000;
+// Browsers' URL parsers drop tabs and newlines and treat "\" like "/", so "/\t/evil.example"
+// would become "//evil.example". Any control character or backslash is refused outright.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
+const UNSAFE_NEXT_CHARS = /[\u0000-\u001f\u007f\\]/;
+const SAME_SITE = "http://same-site.invalid";
+
+/**
+ * Only same-site paths are allowed as the post-sign-in destination: a relative path with no
+ * control characters or backslashes, which a URL parser resolves to this site's origin.
+ * Returns only the path, query and fragment.
+ */
 export function safeNextPath(next: string | null | undefined): string {
-  if (!next?.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return "/inbox";
-  if (next.startsWith("/sign-in") || next.startsWith("/api/")) return "/inbox";
-  return next.slice(0, 2000);
+  if (!next || next.length > MAX_NEXT_CHARS) return DEFAULT_NEXT;
+  if (!next.startsWith("/") || next.startsWith("//") || UNSAFE_NEXT_CHARS.test(next)) {
+    return DEFAULT_NEXT;
+  }
+  let url: URL;
+  try {
+    url = new URL(next, SAME_SITE);
+  } catch {
+    return DEFAULT_NEXT;
+  }
+  if (url.origin !== SAME_SITE) return DEFAULT_NEXT;
+  const { pathname } = url;
+  if (pathname.startsWith("/sign-in") || pathname === "/api" || pathname.startsWith("/api/")) {
+    return DEFAULT_NEXT;
+  }
+  return `${pathname}${url.search}${url.hash}`;
 }

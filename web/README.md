@@ -18,6 +18,7 @@ All configuration comes from environment variables. None of them reaches the bro
 | `DASHBOARD_PASSWORD` | yes | The team password for signing in. At least 12 characters. Compared in constant time. |
 | `SESSION_SECRET` | yes | Signs the session cookie (HMAC-SHA256). At least 32 random characters. Changing it signs everyone out. |
 | `DEMO_MODE` | no (default `false`) | `true` on a public demo: shows the demo banner and the password on the sign-in page. Never on a real store. |
+| `TRUSTED_PROXY_HOPS` | no (default `0`) | How many reverse proxies you run in front of the dashboard, each appending the client address it saw to `X-Forwarded-For` (0 to 5). `0`: the header is ignored and per-client rate limits act as overall limits. Set it only when the proxy overwrites or appends the header; otherwise clients choose their own address. |
 
 Generate secrets with `openssl rand -hex 32`. Put them in the repository root `.env` (see `.env.example`) for docker-compose, which passes only these variables to the `web` service.
 
@@ -59,12 +60,13 @@ The Playwright suite runs against a real API and database, so it covers the BFF,
 
 The tests need `WEBHOOK_SECRET` and `OUTBOX_SECRET` only to play n8n's part: they create an email-workflow ticket, approve it in the browser, claim it from the outbox and report a failed send, then retry it in the browser. One test marks a ticket's draft as promising money directly in the database container (`docker exec support-copilot-db-1 psql …`; set `E2E_DB_CONTAINER` if yours has another name), because mock-mode drafts never do and the required checkbox would otherwise go untested.
 
-The sign-in limit is 5 attempts per minute per address; the suite uses 4, so wait a minute between full runs.
+Only failed sign-ins count toward the sign-in limit, so repeated full runs do not trip it.
 
 ## Security notes
 
 - The session is an HttpOnly, SameSite=Lax cookie (`sc_session`), Secure except on plain-HTTP loopback, signed with `SESSION_SECRET`, valid for 12 hours. `proxy.ts` checks it on every route except `/sign-in` and static files; every Server Component, Server Action and route handler checks it again.
 - Server Actions keep Next's default Origin check (no `allowedOrigins`). Every input is validated with zod; every API response too.
 - Rate limits (sign-in, decisions, test emails, queue reads) are in memory, so they hold for a single dashboard instance. Several replicas would need a shared store.
+- Only failed sign-ins count (5 a minute per client address, 30 overall). Per-client limits trust `X-Forwarded-For` only as far as `TRUSTED_PROXY_HOPS` says: your reverse proxy must append the client address (nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`) or overwrite the header. With the default `0`, all clients share one budget, so a made-up header cannot bypass a limit. Trade-off: repeated wrong passwords from anyone can keep everybody from signing in for up to a minute; signed-in sessions are not affected.
 - Customer and AI text is always rendered as text, never as HTML or markdown. The dashboard shows the agent's decision summary and tool results, never a chain of thought.
 - A money-related reply can only be approved through the money dialog; the Server Action checks the ticket again before sending the decision, and the API decides nothing without a person.

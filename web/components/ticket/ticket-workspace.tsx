@@ -25,6 +25,7 @@ import { toPercent } from "@/lib/confidence";
 import { formatDuration, withFullStop } from "@/lib/format";
 import { isMoneyRelated, isSecurityFlagged, isTestSource, TICKET_STATUS } from "@/lib/labels";
 import { isTakingLong } from "@/lib/processing";
+import { replyDraftKey } from "@/lib/reply-drafts";
 import { replyPresentation } from "@/lib/reply-heading";
 import type { OrderSnapshot, Ticket } from "@/lib/schemas";
 import { useMedia, WIDE } from "@/lib/use-media";
@@ -50,7 +51,6 @@ import { AgentSteps, CostAndUsage } from "./usage";
 
 type DialogName = "quick" | "money" | "reject" | "retry-stuck" | "discard" | null;
 
-const draftKey = (id: string) => `support-copilot:reply-draft:${id}`;
 const SPLIT_PX = 960; // --container-split
 
 /**
@@ -148,7 +148,7 @@ export function TicketWorkspace({
   // --- unsaved edits: tab close and in-app links (DESIGN 15.3) ----------------------------
   useEffect(() => {
     if (!editing) return;
-    window.sessionStorage.setItem(draftKey(ticket.id), editText);
+    window.sessionStorage.setItem(replyDraftKey(ticket.id), editText);
   }, [editing, editText, ticket.id]);
 
   useLeaveGuard(dirty, (proceed) => {
@@ -172,7 +172,7 @@ export function TicketWorkspace({
 
   // --- decisions ---------------------------------------------------------------------------
   const startEdit = useCallback(() => {
-    const saved = window.sessionStorage.getItem(draftKey(ticket.id));
+    const saved = window.sessionStorage.getItem(replyDraftKey(ticket.id));
     setEditText(saved ?? ticket.draft_reply ?? "");
     setEditError(null);
     setEditing(true);
@@ -186,7 +186,7 @@ export function TicketWorkspace({
         setDialog("discard");
         return;
       }
-      window.sessionStorage.removeItem(draftKey(ticket.id));
+      window.sessionStorage.removeItem(replyDraftKey(ticket.id));
       setEditing(false);
       setEditText(ticket.draft_reply ?? "");
       setEditNote("");
@@ -222,7 +222,7 @@ export function TicketWorkspace({
     setBusy(false);
 
     if (result.ok) {
-      window.sessionStorage.removeItem(draftKey(ticket.id));
+      window.sessionStorage.removeItem(replyDraftKey(ticket.id));
       setEditing(false);
       setDialog(null);
       setJustDecided(true);
